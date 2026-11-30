@@ -70,8 +70,6 @@ Monday 07:00 in company-os (seo-weekly). The card goes to WhatsApp at 09:00.
 - [ ] List mdpubs in MCP directories: the official MCP registry
       (registry.modelcontextprotocol.io), Smithery, Glama, mcp.so, PulseMCP, and a PR
       to punkpeye/awesome-mcp-servers. Every listing links mdpubs.com/mcp.
-- [ ] Ship /alternatives (DocuSign, PandaDoc, Dropbox Sign) and /guides
-      (ChatGPT, Claude, MCP e-signature); add them to llms.txt.
 - [ ] Link the template pages from the landing page body (not just the footer)
       so Google finds them through more than the sitemap.
 - [ ] Launch kit: Show HN, Product Hunt, Indie Hackers and r/ClaudeAI posts in
