@@ -2,6 +2,7 @@ import { db } from './db';
 import { createHash, randomBytes } from 'crypto';
 import { eq } from 'drizzle-orm';
 import * as table from '#lib/server/db/schema.js';
+import { trackServer } from './track';
 
 function generateAPIKey(): string {
 	return randomBytes(32).toString('hex');
@@ -32,6 +33,11 @@ export async function createUser(values: {
 		.insert(table.user)
 		.values({ ...values, apiKey: hashedAPIKey, readOnlyApiKey: hashedReadOnlyAPIKey })
 		.returning({ id: table.user.id });
+	await trackServer(
+		'signup',
+		{ via: values.googleId ? 'google' : values.githubId ? 'github' : 'other' },
+		'/login'
+	);
 	return user;
 }
 
