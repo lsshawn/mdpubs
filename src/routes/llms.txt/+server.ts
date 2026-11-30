@@ -1,4 +1,5 @@
 import { allTemplates, SITE } from '#lib/server/pseo.js';
+import { allArticles } from '#lib/server/articles.js';
 import type { RequestHandler } from './$types';
 
 /**
@@ -11,6 +12,11 @@ export const GET: RequestHandler = () => {
 	const templates = allTemplates()
 		.map((t) => `- [${t.title}](${SITE}/templates/${t.slug}): ${t.description}`)
 		.join('\n');
+
+	const articles = (section: 'alternatives' | 'guides') =>
+		allArticles(section)
+			.map((a) => `- [${a.title}](${SITE}/${section}/${a.slug}): ${a.description}`)
+			.join('\n');
 
 	const body = `# MdPubs
 
@@ -42,6 +48,16 @@ Documents can also take margin comments from the client, keep a version history,
 - Claude.ai or ChatGPT: add the remote MCP connector ${SITE}/mcp (OAuth sign-in).
 - Claude Code, Codex or any terminal agent: \`curl -fsSL ${SITE}/install | sh\` installs the \`mdpubs\` CLI and an agent skill.
 - Neovim: the mdpubs.nvim plugin publishes the current buffer.
+
+## Compared with DocuSign, PandaDoc and Dropbox Sign
+
+- [All comparisons](${SITE}/alternatives)
+${articles('alternatives')}
+
+## Guides
+
+- [All guides](${SITE}/guides)
+${articles('guides')}
 
 ## Free contract templates
 

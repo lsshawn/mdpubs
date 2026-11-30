@@ -1,3 +1,4 @@
+import { allArticles, type Section } from '#lib/server/articles.js';
 import { allTemplates, SITE } from '#lib/server/pseo.js';
 import type { RequestHandler } from './$types';
 
@@ -11,7 +12,15 @@ export const GET: RequestHandler = () => {
 	const urls = [
 		{ loc: `${SITE}/`, lastmod: '' },
 		{ loc: `${SITE}/templates`, lastmod: latest },
-		...allTemplates().map((t) => ({ loc: `${SITE}/templates/${t.slug}`, lastmod: t.updated }))
+		...allTemplates().map((t) => ({ loc: `${SITE}/templates/${t.slug}`, lastmod: t.updated })),
+		...(['alternatives', 'guides'] as Section[]).flatMap((section) => {
+			const pages = allArticles(section);
+			const newest = pages.reduce((m, a) => (a.updated > m ? a.updated : m), '');
+			return [
+				{ loc: `${SITE}/${section}`, lastmod: newest },
+				...pages.map((a) => ({ loc: `${SITE}/${section}/${a.slug}`, lastmod: a.updated }))
+			];
+		})
 	];
 	const body =
 		'<?xml version="1.0" encoding="UTF-8"?>\n' +
