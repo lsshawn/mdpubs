@@ -513,7 +513,11 @@
 			&copy; {new Date().getFullYear()} MdPubs, built by
 			<a href="https://x.com/me_sshawn" target="_blank">Shawn</a>.
 		</p>
-		<p><a href={resolve('/(public)/templates')}>Contract templates</a></p>
+		<p>
+			<a href={resolve('/(public)/templates')}>Contract templates</a> ·
+			<a href={resolve('/(public)/alternatives')}>Alternatives</a> ·
+			<a href={resolve('/(public)/guides')}>Guides</a>
+		</p>
 		<FeedbackWidget
 			bind:message={feedbackMessage}
 			bind:email={feedbackEmail}
