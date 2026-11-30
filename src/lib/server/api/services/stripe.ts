@@ -11,6 +11,22 @@
  */
 import Stripe from 'stripe';
 import { STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET } from '$app/env/private';
+import { trackServer } from '#lib/server/track.js';
+
+/** What Umami gets about a subscription: plan shape and money, never who. */
+function subscriptionFacts(sub: Stripe.Subscription) {
+	const price = sub.items.data[0]?.price;
+	const amount = (price?.unit_amount ?? 0) / 100;
+	const interval = price?.recurring?.interval ?? 'month';
+	return {
+		interval,
+		currency: price?.currency ?? '',
+		amount,
+		// Monthly value in the price's own currency, so Umami can sum MRR per currency.
+		mrr: Math.round((interval === 'year' ? amount / 12 : amount) * 100) / 100,
+		status: sub.status
+	};
+}
 import { UserService } from './user';
 
 export class StripeService {
@@ -131,6 +147,7 @@ export class StripeService {
 			switch (event.type) {
 				case 'customer.subscription.deleted':
 					await this.updateUserSubscription(email, customerId, '', '', 'free');
+					await trackServer('churned', subscriptionFacts(subscription), '/billing');
 					return { status: 'success', message: 'Subscription deleted' };
 
 				case 'customer.subscription.created':
@@ -142,6 +159,9 @@ export class StripeService {
 						subscription.status,
 						'paid'
 					);
+					// Once per subscription: Stripe sends `created`, then many `updated`s.
+					if (event.type === 'customer.subscription.created')
+						await trackServer('subscribed', subscriptionFacts(subscription), '/billing');
 					return { status: 'success', message: 'Subscription updated' };
 
 				default:
@@ -162,7 +182,7 @@ export class StripeService {
 	): Promise<void> {
 		try {
 			// Get or create user
-			const { user } = await this.userService.getOrCreateUser(email);
+			const { user } = await this.userService.getOrCreateUser(email, 'checkout');
 
 			// Update user's subscription information
 			await this.userService.updateUserSubscription(

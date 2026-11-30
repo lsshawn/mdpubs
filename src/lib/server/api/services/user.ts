@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { database, InvalidAPIKeyError, NotFoundError } from '../db';
 import type { User } from '#lib/server/db/schema.js';
+import { trackServer } from '#lib/server/track.js';
 import { addMinutes, isAfter } from 'date-fns';
 
 export interface CreateUserRequest {
@@ -69,7 +70,7 @@ export class UserService {
 	}
 
 	// Get or create user
-	async getOrCreateUser(email: string): Promise<{ user: User; isNew: boolean }> {
+	async getOrCreateUser(email: string, via = 'email'): Promise<{ user: User; isNew: boolean }> {
 		// Try to find existing user
 		const existingUser = await this.db.getUserByEmail(email);
 
@@ -94,6 +95,8 @@ export class UserService {
 			isVerified: false,
 			otpAttempts: 0
 		});
+
+		await trackServer('signup', { via }, '/login');
 
 		return {
 			user: newUser,

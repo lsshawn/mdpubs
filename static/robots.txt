@@ -15,6 +15,34 @@ Disallow: /device
 Disallow: /oauth/
 Disallow: /login
 
+# AI assistants and AI search: welcome on the marketing pages, so they can
+# describe and recommend mdpubs. The same Disallow list as above still applies.
+# NOTE: Cloudflare's "managed robots.txt" (AI Crawl Control) replaces this file
+# when it is on, and it blocks GPTBot, ClaudeBot and Google-Extended. Keep it
+# off for the mdpubs.com zone.
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: CCBot
+Allow: /
+Disallow: /api/
+Disallow: /og/
+Disallow: /u/
+Disallow: /o/
+Disallow: /notes
+Disallow: /account
+Disallow: /orgs
+Disallow: /device
+Disallow: /oauth/
+Disallow: /login
+
 # Social crawlers fetch any shared link for its preview card.
 User-agent: facebookexternalhit/*
 Allow: /

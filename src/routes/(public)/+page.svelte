@@ -25,6 +25,43 @@
 	// Local prices by IP country (root +layout.server.ts).
 	const price = $derived(page.data.pricing);
 
+	// What search and AI engines read about the product. USD list price on
+	// purpose: crawlers come from US IPs, and the schema must not swing by region.
+	const LD = JSON.stringify({
+		'@context': 'https://schema.org',
+		'@graph': [
+			{
+				'@type': 'Organization',
+				'@id': 'https://mdpubs.com/#org',
+				name: 'MdPubs',
+				url: 'https://mdpubs.com/',
+				logo: 'https://mdpubs.com/logo-square.svg',
+				founder: { '@type': 'Person', name: 'Shawn', url: 'https://x.com/me_sshawn' }
+			},
+			{
+				'@type': 'SoftwareApplication',
+				name: 'MdPubs',
+				url: 'https://mdpubs.com/',
+				applicationCategory: 'BusinessApplication',
+				operatingSystem: 'Web',
+				description:
+					'E-signatures for people who work with AI. Claude, ChatGPT, Claude Code or Codex writes the contract or proposal and publishes it to MdPubs; the client opens a link and signs on their phone, with no account. Works as an MCP connector (https://mdpubs.com/mcp) and a CLI.',
+				publisher: { '@id': 'https://mdpubs.com/#org' },
+				offers: [
+					{ '@type': 'Offer', name: 'Monthly', price: '20', priceCurrency: 'USD' },
+					{ '@type': 'Offer', name: 'Yearly', price: '190', priceCurrency: 'USD' }
+				],
+				featureList: [
+					'Unlimited contracts and proposals, no seat fees',
+					'Signers need no account or app',
+					'Publish from Claude, ChatGPT, Claude Code or Codex via MCP or CLI',
+					'Signed documents are locked against edits, with a signing certificate'
+				]
+			}
+		]
+	}).replace(/</g, '\\u003c');
+	const ldTag = `<script type="application/ld+json">${LD}</` + `script>`;
+
 	const FONTS_URL =
 		'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap';
 	const FONTS = `<link rel="stylesheet" href="${FONTS_URL}" media="print" onload="this.media='all'" /><noscript><link rel="stylesheet" href="${FONTS_URL}" /></noscript>`;
@@ -122,6 +159,9 @@
 		name="description"
 		content="{price.monthly} a month, flat. Your AI publishes the contract, your client signs it on their phone. No account, no app, no printer."
 	/>
+	<link rel="canonical" href="https://mdpubs.com/" />
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+	{@html ldTag}
 	<link rel="preconnect" href="https://fonts.googleapis.com" />
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
 	<!-- Loaded as print media and switched on load, so the font CSS never blocks first paint -->
@@ -305,7 +345,13 @@
 					Above the fold, before the demo starts: a visitor who is already sold
 					should not have to scroll 11000px to find the price.
 				-->
-				<a class="hero-cta" href={signupHref}>Start for {price.monthly}/mo →</a>
+				<a
+					class="hero-cta"
+					href={signupHref}
+					data-umami-event="cta"
+					data-umami-event-at="hero"
+					data-umami-event-plan="monthly">Start for {price.monthly}/mo →</a
+				>
 				<p class="hero-note">Cancel anytime.</p>
 			</div>
 
@@ -438,7 +484,11 @@
 	<section class="sd-scene act-cta" id="start">
 		<div class="sd-stage">
 			<div class="cta-inner">
-				<a href={signupHref}
+				<a
+					href={signupHref}
+					data-umami-event="cta"
+					data-umami-event-at="footer"
+					data-umami-event-plan="monthly"
 					><span class="w">Start</span> <span class="w">for</span>
 					<span class="w">{price.monthly}/mo</span> <span class="w">→</span></a
 				>
@@ -446,7 +496,11 @@
 					<span class="w">Cancel</span> <span class="w">anytime.</span>
 				</p>
 				<p class="small">
-					<a href={yearlyHref}
+					<a
+						href={yearlyHref}
+						data-umami-event="cta"
+						data-umami-event-at="footer"
+						data-umami-event-plan="yearly"
 						><span class="w">Or {price.yearly} a year, {price.yearlySaving} less.</span></a
 					>
 				</p>
