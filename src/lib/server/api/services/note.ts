@@ -29,6 +29,7 @@ import { config } from '../config';
 import { resolveNoteOrg } from '#lib/server/org.js';
 import { settingsFromFrontmatter } from '#lib/helpers/frontmatter-settings.js';
 import { renderNumberedCode } from '#lib/helpers/code-lines.js';
+import { keepReferencedImages } from '#lib/helpers/image-refs.js';
 import matter from 'gray-matter';
 import { marked } from 'marked';
 import markedMath from '#lib/server/marked-math.js';
@@ -641,10 +642,15 @@ export class NoteService {
 			finalImageMap = frontmatter.imageMap;
 		}
 
-		// Compare old and new image maps to find and delete unused R2 files
-		const oldUrls = Object.values(oldImageMap as Record<string, string>);
-		const newUrls = Object.values((finalImageMap || {}) as Record<string, string>);
-		const urlsToDelete = oldUrls.filter((url) => !newUrls.includes(url));
+		// Keep images the content still uses, even if the frontmatter map doesn't list them
+		// (web-editor pastes), and delete only the ones nothing references any more.
+		const kept = keepReferencedImages(
+			oldImageMap as Record<string, string>,
+			finalImageMap as Record<string, string> | undefined,
+			finalContent
+		);
+		finalImageMap = kept.imageMap;
+		const urlsToDelete = kept.orphans;
 
 		if (urlsToDelete.length > 0) {
 			console.log(
