@@ -25,7 +25,7 @@ const createNoteSchema = z.object({
 	title: z.string().min(1, 'Title is required'),
 	content: z.string().optional().default(''),
 	file_extension: z.string().optional().default(''),
-	tags: z.array(z.string()).optional().default([]),
+	tags: z.array(z.string()).optional(),
 	isPrivate: z.boolean().optional()
 });
 
