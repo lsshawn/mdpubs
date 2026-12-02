@@ -27,6 +27,7 @@ import { uploadFile, deleteFiles, deleteFolder, normalizeImageMap } from '#lib/s
 import type { R2Bucket } from '@cloudflare/workers-types';
 import { config } from '../config';
 import { resolveNoteOrg } from '#lib/server/org.js';
+import { settingsFromFrontmatter } from '#lib/helpers/frontmatter-settings.js';
 import matter from 'gray-matter';
 import { marked } from 'marked';
 import markedMath from '#lib/server/marked-math.js';
@@ -314,6 +315,8 @@ export class NoteService {
 		// `title:` frontmatter is the author's explicit choice and overrides the
 		// title the client derived from the filename.
 		const title = this.titleFromContent(content) ?? noteData.title;
+		// `mdpubs-is-private` / `tags` frontmatter fill in what the request didn't send.
+		const fm = settingsFromFrontmatter(content);
 
 		// Create main note record first to get an ID
 		const newNote = await this.db.createNote({
@@ -323,8 +326,8 @@ export class NoteService {
 			content: '', // Temp content, will be updated
 			fileExtension: noteData.file_extension,
 			version: 1,
-			tags: noteData.tags || [],
-			isPrivate: noteData.isPrivate ?? false
+			tags: noteData.tags ?? fm.tags ?? [],
+			isPrivate: noteData.isPrivate ?? fm.isPrivate ?? false
 		});
 
 		let finalContent = content;
@@ -674,8 +677,14 @@ export class NoteService {
 		noteUpdateData.imageMap = finalImageMap;
 		if (updateData.file_extension !== undefined)
 			noteUpdateData.fileExtension = updateData.file_extension;
-		if (updateData.tags !== undefined) noteUpdateData.tags = updateData.tags;
-		if (updateData.isPrivate !== undefined) noteUpdateData.isPrivate = updateData.isPrivate;
+		// The web editor sends only content, so read `mdpubs-is-private` and `tags`
+		// from the edited frontmatter like the nvim plugin does. Only when content
+		// was sent, and an explicit request value still wins.
+		const fm = updateData.content !== undefined ? settingsFromFrontmatter(finalContent) : {};
+		const tags = updateData.tags ?? fm.tags;
+		const isPrivate = updateData.isPrivate ?? fm.isPrivate;
+		if (tags !== undefined) noteUpdateData.tags = tags;
+		if (isPrivate !== undefined) noteUpdateData.isPrivate = isPrivate;
 
 		// Re-resolve the org from the (possibly edited) frontmatter every update so
 		// changing `mdpubs-company` moves the note, and removing it demotes it.
