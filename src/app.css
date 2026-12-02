@@ -78,3 +78,16 @@ html {
 .prose :where(th, td)[align='center'] {
 	text-align: center;
 }
+
+/* Code blocks fenced as ```ts showLineNumbers[=N] (src/lib/helpers/code-lines.ts).
+   The number is a CSS counter, so copying the block copies only the code. */
+.prose pre.code-lines .code-line::before {
+	counter-increment: line;
+	content: counter(line);
+	display: inline-block;
+	width: var(--ln-width, 2ch);
+	margin-right: 1.25em;
+	text-align: right;
+	opacity: 0.45;
+	user-select: none;
+}

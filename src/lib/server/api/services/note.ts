@@ -28,6 +28,7 @@ import type { R2Bucket } from '@cloudflare/workers-types';
 import { config } from '../config';
 import { resolveNoteOrg } from '#lib/server/org.js';
 import { settingsFromFrontmatter } from '#lib/helpers/frontmatter-settings.js';
+import { renderNumberedCode } from '#lib/helpers/code-lines.js';
 import matter from 'gray-matter';
 import { marked } from 'marked';
 import markedMath from '#lib/server/marked-math.js';
@@ -950,6 +951,12 @@ export class NoteService {
 			// If not a video, fall back to original renderer with original arguments.
 			return (originalLinkRenderer as (...a: unknown[]) => string)(href, title, text);
 		};
+
+		// ```ts showLineNumbers[=N] renders with line numbers; other blocks are unchanged.
+		const originalCodeRenderer = renderer.code.bind(renderer);
+		renderer.code = ((token: { text: string; lang?: string }) =>
+			renderNumberedCode(token.text, token.lang) ??
+			originalCodeRenderer(token as Parameters<typeof originalCodeRenderer>[0])) as typeof renderer.code;
 
 		renderer.heading = (text: unknown, level?: number): string => {
 			// Workaround for environments where marked's renderer is called with the token object
