@@ -79,7 +79,7 @@
 		isLoading = false;
 	}
 
-	async function requestOtp(event) {
+	async function requestOtp(event: SubmitEvent) {
 		event.preventDefault();
 		email = email.toLowerCase();
 		isLoading = true;
@@ -113,8 +113,9 @@
 	}
 
 	// Function to focus next input on keyup
-	function handleInput(event, index) {
-		const value = parseInt(event.target.value);
+	function handleInput(event: Event, index: number) {
+		const input = event.target as HTMLInputElement;
+		const value = parseInt(input.value);
 
 		if (isNaN(value)) {
 			otp[index] = '';
@@ -123,34 +124,34 @@
 
 		const valueStr = value.toString();
 		if (valueStr.length > 1) {
-			otp[index] = parseInt(valueStr.slice(-1));
+			otp[index] = valueStr.slice(-1);
 		} else {
-			otp[index] = value;
+			otp[index] = valueStr;
 		}
 
 		if (value >= 0 && index < otp.length - 1) {
-			event.target.nextElementSibling.focus();
+			(input.nextElementSibling as HTMLElement | null)?.focus();
 		}
 	}
 
-	function handlePaste(event) {
+	function handlePaste(event: ClipboardEvent) {
 		event.preventDefault();
-		const paste = event.clipboardData.getData('text');
-		const numbers = paste.split('').filter((char) => !isNaN(char) && char.trim() !== '');
+		const paste = event.clipboardData?.getData('text') ?? '';
+		const numbers = paste.split('').filter((char) => /\d/.test(char));
 
-		otp = otp.map((_, index) => {
-			return index < numbers.length && !isNaN(numbers[index]) ? numbers[index] : '';
-		});
+		otp = otp.map((_, index) => (index < numbers.length ? numbers[index] : ''));
 
 		const lastNumberIndex = numbers.length - 1;
 		const nextInputIndex = lastNumberIndex + 1 < otp.length ? lastNumberIndex + 1 : lastNumberIndex;
-		if (event.target.form[nextInputIndex]) event.target.form[nextInputIndex].focus();
+		const form = (event.target as HTMLInputElement).form;
+		(form?.elements[nextInputIndex] as HTMLElement | undefined)?.focus();
 	}
 
-	function handleKeydown(event, index) {
-		if (event.key === 'Backspace' && event.target.value === '' && index > 0) {
+	function handleKeydown(event: KeyboardEvent, index: number) {
+		const input = event.target as HTMLInputElement;
+		if (event.key === 'Backspace' && input.value === '' && index > 0) {
 			otp[index - 1] = '';
-			event.target.previousElementSibling.focus();
+			(input.previousElementSibling as HTMLElement | null)?.focus();
 		} else if (event.key === 'Enter') {
 			if (otp.every((digit) => !!digit)) {
 				loginWithOtp();
@@ -240,7 +241,7 @@
 						bind:value={otp[index]}
 						oninput={(event) => handleInput(event, index)}
 						onpaste={handlePaste}
-						onfocus={(e) => e.target.select()}
+						onfocus={(e) => e.currentTarget.select()}
 						onkeydown={(event) => handleKeydown(event, index)}
 						id={`otp-input-${index}`}
 					/>

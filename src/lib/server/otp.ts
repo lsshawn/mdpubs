@@ -20,13 +20,13 @@ export const generateOTP = async (email: string) => {
 	if (existingUser?.length) {
 		await db.update(table.user).set(updateObj).where(eq(table.user.email, email));
 	} else {
-		await db.insert(table.user).values({ email, credits: 10, ...updateObj });
+		await db.insert(table.user).values({ email, ...updateObj });
 	}
 
 	return updateObj;
 };
 
-export const validateOtp = async (otp: string, email: string): Promise<boolean | undefined> => {
+export const validateOtp = async (otp: string, email: string) => {
 	const user = (
 		await db
 			.select({
@@ -44,9 +44,9 @@ export const validateOtp = async (otp: string, email: string): Promise<boolean |
 
 	if (!user.otp || user.otp !== otp) throw new Error('Invalid OTP');
 
-	if (user?.otpExpiry < new Date().getTime()) throw new Error('OTP expired');
+	if (!user.otpExpiry || user.otpExpiry.getTime() < Date.now()) throw new Error('OTP expired');
 
-	if (user?.otpAttempts >= 6) throw new Error('Too many attempts');
+	if ((user.otpAttempts ?? 0) >= 6) throw new Error('Too many attempts');
 
 	return user;
 };

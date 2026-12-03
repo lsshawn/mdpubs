@@ -1,6 +1,6 @@
 <script lang="ts">
 	import 'katex/dist/katex.min.css';
-	import { onMount, tick, onDestroy, mount } from 'svelte';
+	import { onMount, tick, onDestroy, mount, unmount } from 'svelte';
 	import {
 		Menu,
 		X,
@@ -60,7 +60,8 @@
 	const onOff = (v: boolean) => (v ? 'on' : 'off');
 
 	// Track mounted custom components for cleanup
-	let mountedComponents: Array<{ unmount: () => void }> = [];
+	// mount() returns the component's exports; pass them to unmount() to remove it.
+	let mountedComponents: Array<Record<string, unknown>> = [];
 
 	// YouTube mini-player state
 	let miniPlayerVideoId = $state<string | null>(null);
@@ -136,8 +137,9 @@
 	// and pushes the new state to every other surface — so the Sign count and boxes
 	// stay in sync live, no page reload needed.
 	let sharedSignState = $state(data.signState);
-	let inlineSignBoxes: Array<{ refresh: (s: unknown) => void }> = [];
-	let signPanelRef = $state<{ refresh: (s: unknown) => void } | null>(null);
+	type SignStateArg = Parameters<SignPanel['refresh']>[0];
+	let inlineSignBoxes: Array<{ refresh: (s: SignStateArg) => void }> = [];
+	let signPanelRef = $state<SignPanel | null>(null);
 
 	// Live room (src/lib/live): who else is here, comments and note changes as
 	// they happen. Joined on mount; null when live is off or in the diff view.
@@ -207,8 +209,8 @@
 
 	function onSignedShared(s: unknown) {
 		sharedSignState = s as typeof sharedSignState;
-		inlineSignBoxes.forEach((b) => b.refresh(s));
-		signPanelRef?.refresh(s);
+		inlineSignBoxes.forEach((b) => b.refresh(s as SignStateArg));
+		signPanelRef?.refresh(s as SignStateArg);
 	}
 
 	// Helper function to safely query elements by ID, handling IDs that start with numbers
@@ -267,7 +269,7 @@
 		console.log('[DEBUG] Article HTML:', articleElement.innerHTML.substring(0, 500));
 
 		// Cleanup any previously mounted components
-		mountedComponents.forEach((comp) => comp.unmount());
+		mountedComponents.forEach((comp) => unmount(comp));
 		mountedComponents = [];
 
 		// Find all custom component placeholders
@@ -323,8 +325,8 @@
 						onSigned: onSignedShared
 					}
 				});
-				mountedComponents.push(box as unknown as { unmount: () => void });
-				inlineSignBoxes.push(box as unknown as { refresh: (s: unknown) => void });
+				mountedComponents.push(box);
+				inlineSignBoxes.push(box);
 			});
 		}
 	}
@@ -417,14 +419,14 @@
 	}
 
 	function setupClickOutside() {
-		const handleClickOutside = (event) => {
+		const handleClickOutside = (event: MouseEvent) => {
 			const isMobile = window.innerWidth < 1024;
 
 			// Only handle on mobile and when TOC is open
 			if (!isMobile || !tocOpen) return;
 
 			// Find the mobile TOC container using data attribute
-			const tocContainer = event.target.closest('[data-mobile-toc]');
+			const tocContainer = (event.target as Element | null)?.closest('[data-mobile-toc]');
 
 			// If click is outside the TOC container, close the menu
 			if (!tocContainer) {
@@ -461,7 +463,7 @@
 			ytLinkCleanup();
 		}
 		// Cleanup mounted components
-		mountedComponents.forEach((comp) => comp.unmount());
+		mountedComponents.forEach((comp) => unmount(comp));
 		mountedComponents = [];
 	});
 

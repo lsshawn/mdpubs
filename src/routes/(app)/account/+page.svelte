@@ -100,7 +100,10 @@
 		<div class="mb-10">
 			<div>{data.user.email}</div>
 			<div>You're on <strong>{data.user.plan}</strong> plan.</div>
-			<div>You can publish {config.plans[data.user.plan].maxNotes} markdown notes.</div>
+			<div>
+				You can publish {config.plans[(data.user.plan ?? 'free') as keyof typeof config.plans]
+					.maxNotes} markdown notes.
+			</div>
 			{#if data.user.plan !== 'free'}
 				<button
 					class="btn btn-primary mt-4"
