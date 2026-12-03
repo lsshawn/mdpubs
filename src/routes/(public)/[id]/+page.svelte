@@ -662,7 +662,11 @@
 	<meta name="description" content={data.meta.description} />
 
 	<!-- Search engine indexing control -->
-	<meta name="robots" content={data.meta.allowIndexing ? 'index, follow' : 'noindex, nofollow'} />
+	<meta
+		name="robots"
+		content={(data.meta.allowIndexing ? 'index, follow' : 'noindex, nofollow') +
+			(data.meta.allowAi ? '' : ', noai, noimageai')}
+	/>
 
 	<!-- Open Graph / Facebook -->
 	<meta property="og:type" content="article" />

@@ -4,7 +4,7 @@
  * same as typing it in the editor or in Neovim.
  */
 export type NoteSetting = {
-	id: 'private' | 'comments' | 'live' | 'history' | 'indexing';
+	id: 'private' | 'comments' | 'live' | 'history' | 'indexing' | 'ai';
 	key: string;
 	label: string;
 	hint: string;
@@ -55,8 +55,20 @@ export const NOTE_SETTINGS: NoteSetting[] = [
 		hint: 'Let Google list it',
 		on: 'true',
 		off: null
+	},
+	{
+		id: 'ai',
+		key: 'mdpubs-allow-ai',
+		label: 'AI crawlers',
+		hint: 'Let ChatGPT, Claude and others read and learn from it',
+		on: 'true',
+		off: null
 	}
 ];
+
+export function settingById(id: NoteSetting['id']): NoteSetting {
+	return NOTE_SETTINGS.find((s) => s.id === id)!;
+}
 
 /** Is this setting on, given the note's parsed frontmatter? */
 export function settingOn(s: NoteSetting, frontmatter: Record<string, unknown> | null): boolean {

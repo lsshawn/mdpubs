@@ -14,7 +14,7 @@ import { notifyLive } from '#lib/server/live.js';
 import { NoteService } from '#lib/server/api/services/note.js';
 import { NoteLockedError } from '#lib/server/api/db.js';
 import { setFrontmatterKey } from '#lib/helpers/frontmatter-edit.js';
-import { NOTE_SETTINGS, settingOn } from '#lib/helpers/note-settings.js';
+import { NOTE_SETTINGS, settingById, settingOn } from '#lib/helpers/note-settings.js';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -42,7 +42,7 @@ async function assertNotPrivate(id: string, currentUserId?: string): Promise<voi
 	}
 }
 
-export const load: PageServerLoad = async ({ params, fetch, url, locals }) => {
+export const load: PageServerLoad = async ({ params, fetch, url, locals, setHeaders }) => {
 	try {
 		const showDiffs = url.searchParams.get('diffs') === 'true';
 
@@ -121,8 +121,19 @@ export const load: PageServerLoad = async ({ params, fetch, url, locals }) => {
 			});
 		}
 
-		// Check if note should be indexed (default: false for privacy)
-		const allowIndexing = note?.frontmatter?.['mdpubs-allow-indexing'] === true;
+		// Search engines and AI crawlers are both off unless the owner opts in
+		// (mdpubs-allow-indexing / mdpubs-allow-ai frontmatter, or the gear menu).
+		// AI training crawlers mostly obey robots.txt, not this header: see
+		// src/routes/robots.txt/+server.ts for the per-note Allow lines.
+		const fm = (note?.frontmatter ?? null) as Record<string, unknown> | null;
+		const allowIndexing = settingOn(settingById('indexing'), fm);
+		const allowAi = settingOn(settingById('ai'), fm);
+		setHeaders({
+			'X-Robots-Tag': [
+				allowIndexing ? 'index, follow' : 'noindex, nofollow',
+				...(allowAi ? [] : ['noai', 'noimageai'])
+			].join(', ')
+		});
 
 		// Signing state (mdpubs-sign). The API reads the signer config from content
 		// and reports progress; a non-signable pub returns { enabled: false }.
@@ -218,7 +229,8 @@ export const load: PageServerLoad = async ({ params, fetch, url, locals }) => {
 				description,
 				ogImage,
 				url: `https://mdpubs.com/${params.id}`,
-				allowIndexing
+				allowIndexing,
+				allowAi
 			}
 		};
 	} catch (e) {
