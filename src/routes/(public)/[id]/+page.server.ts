@@ -1,4 +1,5 @@
-import { error } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
+import { env } from 'cloudflare:workers';
 import { and, eq, isNull } from 'drizzle-orm';
 import { config } from '#lib/config.js';
 import { db } from '#lib/server/db/index.js';
@@ -9,7 +10,12 @@ import { plainTitle, warmOgImage } from '#lib/server/og.js';
 import { parseCustomComponentsInHtml } from '#lib/helpers/custom-components-parser.js';
 import { embedAllows, readEmbedGrant } from '#lib/server/embed.js';
 import { liveEnabled, liveJoin } from '#lib/server/live.js';
-import type { PageServerLoad } from './$types';
+import { notifyLive } from '#lib/server/live.js';
+import { NoteService } from '#lib/server/api/services/note.js';
+import { NoteLockedError } from '#lib/server/api/db.js';
+import { setFrontmatterKey } from '#lib/helpers/frontmatter-edit.js';
+import { NOTE_SETTINGS, settingOn } from '#lib/helpers/note-settings.js';
+import type { Actions, PageServerLoad } from './$types';
 
 /**
  * The public API returns 404 for missing, deleted, AND private notes alike (it
@@ -177,9 +183,23 @@ export const load: PageServerLoad = async ({ params, fetch, url, locals }) => {
 						mode: 'reading'
 					});
 
+		// The gear menu: only the note's own author, on the markdown view.
+		const owner =
+			!!locals.user && note?.userId === locals.user.id && !isHtml && !showDiffs
+				? {
+						settings: Object.fromEntries(
+							NOTE_SETTINGS.map((s) => [
+								s.id,
+								s.id === 'private' ? !!note.isPrivate : settingOn(s, note?.frontmatter ?? null)
+							])
+						)
+					}
+				: null;
+
 		return {
 			note,
 			isHtml,
+			owner,
 			comments,
 			history: historyOpen,
 			live,
@@ -207,5 +227,64 @@ export const load: PageServerLoad = async ({ params, fetch, url, locals }) => {
 			throw e;
 		}
 		throw error(500, 'Network error occurred');
+	}
+};
+
+const noteService = new NoteService();
+
+/** The author's own note, or a failed action. */
+async function ownNote(id: string, userId: string | undefined) {
+	if (!userId) return null;
+	const [row] = await db
+		.select({ id: noteTable.id, userId: noteTable.userId, content: noteTable.content })
+		.from(noteTable)
+		.where(and(eq(noteTable.publicId, id), isNull(noteTable.deletedAt)));
+	return row && row.userId === userId ? row : null;
+}
+
+export const actions: Actions = {
+	/** Switch one of the gear menu's settings by writing its frontmatter key. */
+	setting: async ({ params, request, locals }) => {
+		const form = await request.formData();
+		const setting = NOTE_SETTINGS.find((s) => s.id === form.get('id'));
+		if (!setting) return fail(400, { error: 'Unknown setting' });
+		const on = form.get('on') === 'true';
+		const note = await ownNote(params.id, locals.user?.id);
+		if (!note) return fail(404, { error: 'Not your note' });
+
+		const content = setFrontmatterKey(
+			note.content ?? '',
+			setting.key,
+			on ? setting.on : setting.off
+		);
+		if (content === note.content) return { ok: true };
+		try {
+			const updated = await noteService.updateNote(
+				env.BUCKET,
+				note.id,
+				locals.user!.id,
+				{ content },
+				locals.user!.defaultOrgId
+			);
+			notifyLive(params.id, updated.content, {
+				t: 'note',
+				version: updated.version ?? 0,
+				by: locals.user!.username || 'The author',
+				silent: false
+			});
+		} catch (e) {
+			if (e instanceof NoteLockedError) return fail(409, { error: e.message });
+			console.error('Note setting failed:', e);
+			return fail(500, { error: 'Could not save the change' });
+		}
+		return { ok: true };
+	},
+
+	/** Soft delete, like the notes list does: the row and its versions stay. */
+	delete: async ({ params, locals }) => {
+		const note = await ownNote(params.id, locals.user?.id);
+		if (!note) return fail(404, { error: 'Not your note' });
+		await noteService.deleteNote(env.BUCKET, note.id, locals.user!.id);
+		redirect(303, '/notes');
 	}
 };

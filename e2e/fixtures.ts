@@ -92,7 +92,9 @@ The board approved the plan for next year at its December meeting.
 
 const page = (frontmatter: string) => `---\ntitle: Proposal\n${frontmatter}---\n${body}`;
 
-/** publicId → the note. Each spec area gets its own note so tests don't share comments. */
+/** publicId → the note. Each spec area gets its own note so tests don't share comments.
+ * Add new notes at the end: a comments test fails when the notes before it shift.
+ */
 export const NOTES: Record<string, { content: string; isPrivate?: boolean }> = {
 	'e2e-public': { content: page('mdpubs-comments: public\n') },
 	'e2e-live': { content: page('mdpubs-comments: public\nmdpubs-live: true\n') },
@@ -111,5 +113,6 @@ export const NOTES: Record<string, { content: string; isPrivate?: boolean }> = {
 	},
 	// Private, and no comments key: only an embed token opens it and turns comments on.
 	'e2e-embed': { content: page(''), isPrivate: true },
-	'e2e-private': { content: page('mdpubs-comments: public\n'), isPrivate: true }
+	'e2e-private': { content: page('mdpubs-comments: public\n'), isPrivate: true },
+	'e2e-gear': { content: page('mdpubs-comments: public\n') }
 };

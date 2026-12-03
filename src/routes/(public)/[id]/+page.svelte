@@ -31,6 +31,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { LiveRoom, personHue, type LivePerson, type NoteEvent } from '#lib/live/room.svelte.js';
 	import LivePresence from '#lib/live/LivePresence.svelte';
+	import OwnerMenu from '#lib/components/OwnerMenu.svelte';
 	import LiveMarks, { pointerTop } from '#lib/live/LiveMarks.svelte';
 
 	type TocItem = {
@@ -1208,6 +1209,14 @@
 			{/if}
 		{/if}
 	</div>
+{/if}
+
+{#if data.owner}
+	<OwnerMenu
+		noteId={data.noteId}
+		settings={data.owner.settings}
+		raised={!!data.signState?.enabled}
+	/>
 {/if}
 
 <!-- Signing for markdown pubs: the HTML-pub branch has its own control in the
