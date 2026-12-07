@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -13,9 +14,12 @@
 	<meta name="description" content={description} />
 	<link rel="canonical" href={data.canonical} />
 	<meta name="robots" content="index, follow" />
+	<meta property="og:type" content="website" />
 	<meta property="og:title" content={title} />
 	<meta property="og:description" content={description} />
 	<meta property="og:url" content={data.canonical} />
+	<meta property="og:image" content="{page.url.origin}/og-default.png" />
+	<meta name="twitter:card" content="summary_large_image" />
 </svelte:head>
 
 <div class="mx-auto max-w-3xl px-4 py-10 md:py-14">

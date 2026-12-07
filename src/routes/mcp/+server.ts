@@ -93,10 +93,19 @@ export async function POST({ request, url }: RequestEvent): Promise<Response> {
 	}
 }
 
-// No server-to-client stream and no sessions to end.
-export function GET(): Response {
+/**
+ * No GET export on purpose. This route also has a +page.svelte, and SvelteKit
+ * renders the page when the endpoint has no handler for GET/HEAD, so a browser
+ * or crawler opening https://mdpubs.com/mcp gets the connect page instead of the
+ * 405 this used to answer. A client POSTing JSON still reaches POST above:
+ * SvelteKit only prefers the endpoint when the request is not for text/html.
+ *
+ * DELETE stays a 405: it is an endpoint-only method (so it never falls through
+ * to the page), and the MCP spec uses it to end a session, which this stateless
+ * server does not have.
+ */
+export function DELETE(): Response {
 	return new Response('Method Not Allowed', { status: 405, headers: { allow: 'POST' } });
 }
-export const DELETE = GET;
 
 export const OPTIONS = preflight;

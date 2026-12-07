@@ -40,12 +40,24 @@ the line to `log.md`.
 If a row is missed by more than half, the next week's work goes to whichever
 step of the funnel fell short (traffic, click, or pay), not to more pages.
 
+**Week of 2026-11-30 (day 7 of 90): missed at the first step.** 1 marketing
+visitor against 150, 0 CTA clicks, 0 new paying. Nothing downstream can be read
+yet — a conversion rate on 1 visitor says nothing. So the work is traffic, and
+stays on traffic until the visitor line moves.
+
+Traffic is blocked on distribution, not on pages: there are 21 marketing pages
+and almost nobody arriving at them. The distribution channels queued below
+(directories, launches, posts) are what change that, and all of them hand
+people a URL. That is why this week went to the one URL they all point at,
+/mcp, which was serving 405 Method Not Allowed to every human and crawler who
+opened it.
+
 ## Tracking (Umami, umami.sshawn.com, site fee1e720…)
 
 | Event                                          | Where                       | Fired by                        |
 | ---------------------------------------------- | --------------------------- | ------------------------------- |
 | pageview                                       | every page                  | browser script in src/app.html  |
-| `cta` (at, plan)                               | landing Start buttons       | data-umami-event                |
+| `cta` (at, plan)                               | landing Start buttons, /mcp | data-umami-event                |
 | `pseo-cta` (slug)                              | /templates/<slug>           | data-umami-event                |
 | `compare-cta`, `guide-cta` (slug)              | /alternatives, /guides      | data-umami-event                |
 | `signup` (via)                                 | new account                 | server, src/lib/server/track.ts |
@@ -64,14 +76,22 @@ Monday 07:00 in company-os (seo-weekly). The card goes to WhatsApp at 09:00.
 - [ ] Studio/Team plan at $49-99/month: yes or no.
 - [ ] Approve the queued X and Reddit posts at the hub's /social, or turn on the
       veto window for X so drafts post unless stopped.
+- [ ] Send the MCP directory submissions. Copy and steps are ready in
+      growth/mcp-directories.md; each one needs a GitHub or site login this run
+      does not have. Check each submission URL before using it — they were not
+      verifiable from the coder run (no web access), though the product facts in
+      that file were read from the code.
 
 ## Next
 
-- [ ] List mdpubs in MCP directories: the official MCP registry
-      (registry.modelcontextprotocol.io), Smithery, Glama, mcp.so, PulseMCP, and a PR
-      to punkpeye/awesome-mcp-servers. Every listing links mdpubs.com/mcp.
-- [ ] Link the template pages from the landing page body (not just the footer)
-      so Google finds them through more than the sitemap.
+- [x] 2026-12-07: a readable page at /mcp, the URL every directory listing points
+      at. It answered 405 Method Not Allowed to anyone who opened it in a browser,
+      so the directory submissions would have landed on nothing. Same URL still
+      serves the MCP transport to a client that posts JSON. Listing copy and the
+      submission steps are prepared in growth/mcp-directories.md; sending them
+      needs the owner's logins (see Decisions).
+- [ ] Link the /mcp page and the template pages from the landing page body (not
+      just the footer) so Google finds them through more than the sitemap.
 - [ ] Launch kit: Show HN, Product Hunt, Indie Hackers and r/ClaudeAI posts in
       growth/launch.md, one launch per week from 2026-12-08.
 - [ ] Proposal templates folder (`<profession> proposal template`), 10 pages,

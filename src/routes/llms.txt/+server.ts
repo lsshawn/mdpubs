@@ -45,7 +45,7 @@ Documents can also take margin comments from the client, keep a version history,
 
 ## Connect it
 
-- Claude.ai or ChatGPT: add the remote MCP connector ${SITE}/mcp (OAuth sign-in).
+- Claude.ai or ChatGPT: add the remote MCP connector ${SITE}/mcp (OAuth sign-in). That URL is also a readable page: [MdPubs MCP server](${SITE}/mcp) lists the tools and the setup steps.
 - Claude Code, Codex or any terminal agent: \`curl -fsSL ${SITE}/install | sh\` installs the \`mdpubs\` CLI and an agent skill.
 - Neovim: the mdpubs.nvim plugin publishes the current buffer.
 

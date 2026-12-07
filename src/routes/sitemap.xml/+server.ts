@@ -11,6 +11,9 @@ export const GET: RequestHandler = () => {
 	const latest = allTemplates().reduce((m, t) => (t.updated > m ? t.updated : m), '');
 	const urls = [
 		{ loc: `${SITE}/`, lastmod: '' },
+		// The MCP connect page. Same URL as the MCP transport: a crawler asking for
+		// HTML gets the page (see routes/mcp/+page.server.ts).
+		{ loc: `${SITE}/mcp`, lastmod: '' },
 		{ loc: `${SITE}/templates`, lastmod: latest },
 		...allTemplates().map((t) => ({ loc: `${SITE}/templates/${t.slug}`, lastmod: t.updated })),
 		...(['alternatives', 'guides'] as Section[]).flatMap((section) => {
