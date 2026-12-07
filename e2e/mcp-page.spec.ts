@@ -58,15 +58,35 @@ test('an MCP client posting JSON still reaches the server, not the page', async 
 	expect((await res.json()).error).toBe('unauthorized');
 });
 
-test('a crawler GET gets HTML, whatever Accept header it sends', async ({ request }) => {
-	// SvelteKit prefers the endpoint when the request is not for text/html, so a
-	// bot that sends */* (Googlebot and GPTBot both do) must still get the page.
-	for (const accept of ['text/html,application/xhtml+xml', '*/*']) {
-		const res = await request.get('/mcp', { headers: { accept } });
-		expect(res.status(), accept).toBe(200);
-		expect(res.headers()['content-type'], accept).toContain('text/html');
-		expect(await res.text(), accept).toContain('The MdPubs MCP server');
-	}
+test('a GET that asks for HTML gets the page', async ({ request }) => {
+	const res = await request.get('/mcp', {
+		headers: { accept: 'text/html,application/xhtml+xml' }
+	});
+	expect(res.status()).toBe(200);
+	expect(res.headers()['content-type']).toContain('text/html');
+	expect(await res.text()).toContain('The MdPubs MCP server');
+});
+
+test('an MCP client opening the stream gets 405, never the HTML page', async ({ request }) => {
+	// The Streamable HTTP transport opens its stream with GET + this Accept. The
+	// spec allows only an event stream or 405 in reply; a 200 HTML page is not a
+	// valid answer, and this server has no stream to open.
+	const res = await request.get('/mcp', {
+		headers: { accept: 'text/event-stream' },
+		maxRedirects: 0
+	});
+	expect(res.status()).toBe(405);
+	expect(res.headers()['allow']).toBe('POST');
+	expect(res.headers()['content-type'] ?? '').not.toContain('text/html');
+});
+
+test('a GET that asks for neither is sent to the readable guide', async ({ request }) => {
+	// `*/*` (plain curl, some crawlers) does not negotiate to text/html in kit, so
+	// it reaches the endpoint. It is not an MCP client either, so send it
+	// somewhere readable rather than answering 405.
+	const res = await request.get('/mcp', { headers: { accept: '*/*' }, maxRedirects: 0 });
+	expect(res.status()).toBe(303);
+	expect(res.headers()['location']).toBe('/guides/e-signature-mcp-server');
 });
 
 test('DELETE stays a 405 and never falls through to the page', async ({ request }) => {
