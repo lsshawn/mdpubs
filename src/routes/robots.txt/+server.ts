@@ -37,9 +37,11 @@ const AI_BOTS = [
 ];
 
 // Marketing pages AI assistants may read on mdpubs.com, so they can describe it.
-const MARKETING = ['/$', '/templates', '/guides', '/alternatives', '/llms.txt'];
+// /mcp is the page an assistant needs most: it is the connector URL people are
+// sent to from directory listings and llms.txt.
+const MARKETING = ['/$', '/mcp$', '/templates', '/guides', '/alternatives', '/llms.txt'];
 
-const MAIN = `# Search engines: the landing page, /templates, /guides and /alternatives.
+const MAIN = `# Search engines: the landing page, /mcp, /templates, /guides and /alternatives.
 # Published notes are crawlable but send noindex unless the owner turns on
 # mdpubs-allow-indexing. Profile and org listings stay out.
 # NOTE: Cloudflare's "managed robots.txt" (AI Crawl Control) replaces this file

@@ -30,6 +30,27 @@
 			page.route.id?.startsWith('/(app)') === true
 	);
 
+	/**
+	 * Routes whose own page writes the FULL set, og:image included. The layout
+	 * must not also emit the site-wide set for them: svelte:head does not dedupe,
+	 * so both end up in the HTML and a link preview can pick the wrong one.
+	 *
+	 * A route only belongs here if its page writes og:image too. Adding one that
+	 * doesn't is what leaves a page with no link preview image at all, so check
+	 * the page's svelte:head before adding to this list.
+	 */
+	const OWN_META = [
+		'/(public)/[id]',
+		'/(public)/templates',
+		'/(public)/templates/[slug]',
+		'/(public)/guides',
+		'/(public)/guides/[slug]',
+		'/(public)/alternatives',
+		'/(public)/alternatives/[slug]',
+		'/mcp'
+	];
+	let ownsMeta = $derived(OWN_META.includes(page.route.id ?? ''));
+
 	let message = $state('');
 	let email = $state(data.user?.email ?? '');
 	let name = $state('');
@@ -49,13 +70,12 @@
 <svelte:head>
 	<title>{config.name} - {config.description}</title>
 
-	{#if page.route.id !== '/(public)/[id]' && !page.route.id?.startsWith('/(public)/templates')}
+	{#if !ownsMeta}
 		<!--
 			Only emit site-wide social/meta tags on routes that don't supply their own.
 			`<svelte:head>` does NOT dedupe `og:*`/`twitter:*` tags, so emitting these
-			alongside the public note page's own set ships two competing og:image tags
-			— Discord et al. then render both. The note view and the /templates pages
-			own their meta, so skip the site-wide set there.
+			alongside a page's own set ships two competing og:image tags — Discord et
+			al. then render both. Every route in OWN_META below writes its own.
 		-->
 		<!-- The landing page writes its own description. -->
 		{#if page.route.id !== '/(public)'}

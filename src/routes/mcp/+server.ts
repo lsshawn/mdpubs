@@ -93,10 +93,42 @@ export async function POST({ request, url }: RequestEvent): Promise<Response> {
 	}
 }
 
-// No server-to-client stream and no sessions to end.
-export function GET(): Response {
-	return new Response('Method Not Allowed', { status: 405, headers: { allow: 'POST' } });
+const methodNotAllowed = () =>
+	new Response('Method Not Allowed', { status: 405, headers: { allow: 'POST' } });
+
+/**
+ * This route also has a +page.svelte: the connect page people are sent to from
+ * MCP directory listings, llms.txt and the guides.
+ *
+ * SvelteKit chooses between the two by content negotiation, before any handler
+ * runs (is_endpoint_request in runtime/server/endpoint.js, and respond.js:647).
+ * A GET whose Accept negotiates to text/html renders the page; every other GET
+ * lands here, and there is no way to hand it back to the page from inside a
+ * handler — a handler must return a Response.
+ *
+ * So this GET exists to answer the one case the page must never answer: an MCP
+ * client opening the Streamable HTTP stream with `Accept: text/event-stream`.
+ * The spec allows only an event stream or 405 there, never an HTML page, and
+ * this server has no stream to open.
+ *
+ * A wildcard Accept (plain curl, some crawlers) also lands here, because kit
+ * calls negotiate(accept, ['*', 'text/html']) and the wildcard matches the '*'
+ * entry first. Those callers did not ask for HTML but are not MCP clients
+ * either, so they get a redirect to the guide, which is readable and
+ * indexable, rather than a 405.
+ */
+export function GET({ request }: RequestEvent): Response {
+	const accept = request.headers.get('accept') ?? '*/*';
+	if (accept.includes('text/event-stream')) return methodNotAllowed();
+	return new Response(null, {
+		status: 303,
+		headers: { location: '/guides/e-signature-mcp-server' }
+	});
 }
-export const DELETE = GET;
+
+/** The MCP spec uses DELETE to end a session; this stateless server has none. */
+export function DELETE(): Response {
+	return methodNotAllowed();
+}
 
 export const OPTIONS = preflight;
