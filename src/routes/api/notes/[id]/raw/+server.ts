@@ -1,6 +1,7 @@
 /**
  * /api/notes/[id]/raw — serve an HTML pub's body as text/html with a strict CSP,
- * for embedding in the sandboxed iframe on the public view. HTML pubs only;
+ * for embedding in the sandboxed iframe on the public view, or (?frame=embed)
+ * inside a markdown pub with its scripts sandboxed. HTML pubs only;
  * markdown 404s. Native port of the old Hono `/notes/:id/raw`.
  */
 import { type RequestEvent } from '@sveltejs/kit';
@@ -34,13 +35,19 @@ export async function GET(event: RequestEvent): Promise<Response> {
 		const body = noteService.stripLeadingFrontmatter(note.content || '');
 		let html = noteService.rewriteHtmlAssetUrls(body, note.imageMap);
 
-		const wantPrint = event.url.searchParams.get('print') === '1';
+		// Shown inside a markdown pub (<!-- mdpubs-embed: id -->): its scripts run,
+		// sandboxed into an opaque origin by the CSP. Standalone, they never run.
+		const asEmbed = event.url.searchParams.get('frame') === 'embed';
+		const wantPrint = !asEmbed && event.url.searchParams.get('print') === '1';
 		if (wantPrint) html += `<script>${noteService.PRINT_SCRIPT}</script>`;
+		if (asEmbed) html += `<script>${noteService.EMBED_HEIGHT_SCRIPT}</script>`;
 
 		return new Response(html, {
 			headers: {
 				'Content-Type': 'text/html; charset=utf-8',
-				'Content-Security-Policy': noteService.htmlPubCsp(config.htmlPub.frameAncestor, wantPrint),
+				'Content-Security-Policy': asEmbed
+					? noteService.htmlEmbedCsp(config.htmlPub.frameAncestor)
+					: noteService.htmlPubCsp(config.htmlPub.frameAncestor, wantPrint),
 				'X-Content-Type-Options': 'nosniff',
 				'Referrer-Policy': 'no-referrer'
 			}

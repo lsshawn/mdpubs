@@ -39,6 +39,8 @@ export default defineConfig({
 		env: {
 			DATABASE_URL: DB_URL,
 			DATABASE_AUTH_TOKEN: '',
+			// HTML pubs may only be framed by these origins (embeds, the html view).
+			PUBLIC_UI_ORIGIN: BASE_URL,
 			LIVE_URL: process.env.LIVE_E2E ? 'ws://127.0.0.1:8788' : '',
 			LIVE_SECRET: process.env.LIVE_E2E ? 'e2e-live-secret' : ''
 		}

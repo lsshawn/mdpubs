@@ -32,6 +32,10 @@
 	import { LiveRoom, personHue, type LivePerson, type NoteEvent } from '#lib/live/room.svelte.js';
 	import LivePresence from '#lib/live/LivePresence.svelte';
 	import OwnerMenu from '#lib/components/OwnerMenu.svelte';
+	import Letterhead from '#lib/components/Letterhead.svelte';
+	import MediumHeader from '#lib/components/MediumHeader.svelte';
+	import { letterheadFrom, mediumHeaderFrom, readingMinutes } from '#lib/helpers/doc-header.js';
+	import { watchEmbedHeights } from '#lib/helpers/embed-frames.js';
 	import LiveMarks, { pointerTop } from '#lib/live/LiveMarks.svelte';
 
 	type TocItem = {
@@ -124,6 +128,9 @@
 
 	// Get note from server-loaded data
 	let note = $derived(data.note);
+	// The top of the page from the frontmatter: a letterhead and the header style.
+	const letterhead = $derived(letterheadFrom(note?.frontmatter));
+	const mediumHeader = $derived(mediumHeaderFrom(note?.frontmatter));
 	let versions = $derived(data.versions);
 	let showDiffs = $derived(!!versions);
 	let hasFootnotes = $derived(!!note?.html?.includes('data-footnotes'));
@@ -221,6 +228,9 @@
 		}
 		return document.getElementById(id);
 	}
+
+	// <!-- mdpubs-embed --> frames fit their content.
+	onMount(() => watchEmbedHeights(() => articleElement));
 
 	onMount(async () => {
 		if (showDiffs) {
@@ -1066,38 +1076,57 @@
 								: ''} print:max-w-none print:pr-0"
 							data-comments-zone
 						>
+							{#if letterhead}
+								<Letterhead lh={letterhead} />
+							{/if}
 							<!-- Header -->
-							<header class="mb-8" data-print-part="header">
-								{#if !(note?.frontmatter?.['mdpubs-hero-image'] && note?.frontmatter?.['mdpubs-hero-title']) && note?.frontmatter?.title}
-									<h1 class="text-2xl leading-tight font-bold text-base-content lg:text-4xl">
-										{note.frontmatter.title}
-									</h1>
-								{/if}
-
-								{#if !note?.frontmatter?.['mdpubs-hide-meta']}
-									{#if !(note?.frontmatter?.['mdpubs-hero-image'] && note?.frontmatter?.['mdpubs-hero-title']) && note?.frontmatter?.description}
-										<p class="leading-relaxed text-base-content/70 lg:text-xl">
-											{note?.frontmatter?.description}
-										</p>
+							{#if mediumHeader}
+								{@const hero =
+									!!note?.frontmatter?.['mdpubs-hero-image'] &&
+									!!note?.frontmatter?.['mdpubs-hero-title']}
+								{@const rawDate = note?.frontmatter?.date ?? note.updatedAt}
+								{@const parsed = rawDate ? new Date(rawDate) : null}
+								<MediumHeader
+									h={mediumHeader}
+									title={hero ? null : (note?.frontmatter?.title ?? null)}
+									description={hero ? null : (note?.frontmatter?.description ?? null)}
+									date={parsed && !isNaN(parsed.getTime()) ? parsed : null}
+									minutes={readingMinutes(note?.html ?? '')}
+									showMeta={!note?.frontmatter?.['mdpubs-hide-meta']}
+								/>
+							{:else}
+								<header class="mb-8" data-print-part="header">
+									{#if !(note?.frontmatter?.['mdpubs-hero-image'] && note?.frontmatter?.['mdpubs-hero-title']) && note?.frontmatter?.title}
+										<h1 class="text-2xl leading-tight font-bold text-base-content lg:text-4xl">
+											{note.frontmatter.title}
+										</h1>
 									{/if}
 
-									{@const rawDate = note?.frontmatter?.date ?? note.updatedAt}
-									{@const parsedDate = rawDate ? new Date(rawDate) : null}
-									{#if parsedDate && !isNaN(parsedDate.getTime())}
-										<div class="mt-2 flex items-center text-xs text-base-content/60 md:text-sm">
-											<time datetime={parsedDate.toISOString()}>
-												{parsedDate.toLocaleDateString('en-US', {
-													year: 'numeric',
-													month: 'long',
-													day: 'numeric'
-												})}
-											</time>
-										</div>
+									{#if !note?.frontmatter?.['mdpubs-hide-meta']}
+										{#if !(note?.frontmatter?.['mdpubs-hero-image'] && note?.frontmatter?.['mdpubs-hero-title']) && note?.frontmatter?.description}
+											<p class="leading-relaxed text-base-content/70 lg:text-xl">
+												{note?.frontmatter?.description}
+											</p>
+										{/if}
+
+										{@const rawDate = note?.frontmatter?.date ?? note.updatedAt}
+										{@const parsedDate = rawDate ? new Date(rawDate) : null}
+										{#if parsedDate && !isNaN(parsedDate.getTime())}
+											<div class="mt-2 flex items-center text-xs text-base-content/60 md:text-sm">
+												<time datetime={parsedDate.toISOString()}>
+													{parsedDate.toLocaleDateString('en-US', {
+														year: 'numeric',
+														month: 'long',
+														day: 'numeric'
+													})}
+												</time>
+											</div>
+										{/if}
+										<!-- Divider -->
+										<div class="mb-8 border-t border-base-300"></div>
 									{/if}
-									<!-- Divider -->
-									<div class="mb-8 border-t border-base-300"></div>
-								{/if}
-							</header>
+								</header>
+							{/if}
 
 							<!-- Paper-only table of contents: on screen it lives in the sidebar. -->
 							{#if note?.toc?.length > 0}

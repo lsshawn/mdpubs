@@ -79,7 +79,7 @@ export const load: PageServerLoad = async ({ params, fetch, url, locals, setHead
 
 		// Process custom components in the markdown-rendered HTML (markdown pubs only)
 		if (!isHtml && note?.html) {
-			note.html = parseCustomComponentsInHtml(note.html);
+			note.html = parseCustomComponentsInHtml(note.html, { apiUrl: config.apiUrl });
 		}
 
 		let versions = null;

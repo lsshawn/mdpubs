@@ -44,6 +44,7 @@
 		"@types/katex": "^0.16.8",
 		"@types/marked": "^6.0.0",
 		"@types/node": "^20.19.30",
+		"@types/sanitize-html": "^2.16.2",
 		"daisyui": "^5.5.14",
 		"drizzle-kit": "^0.30.6",
 		"eslint": "^9.39.2",
@@ -77,6 +78,7 @@
 		"lucide-svelte": "^0.522.0",
 		"marked-footnote": "^1.4.0",
 		"nanoid": "^5.1.6",
+		"sanitize-html": "^2.18.2",
 		"stripe": "^18.5.0",
 		"zod": "^3.25.76"
 	},

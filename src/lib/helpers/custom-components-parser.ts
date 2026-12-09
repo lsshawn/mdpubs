@@ -1,3 +1,4 @@
+import { sanitizeNoteHtml } from '../server/sanitize.ts';
 /**
  * Custom Components Parser
  * Parses custom markdown syntax and converts it to component-ready HTML
@@ -351,7 +352,30 @@ export function parseSignAnchors(html: string): string {
 	);
 }
 
-export function parseCustomComponentsInHtml(html: string): string {
+/** A public note id: what `<!-- mdpubs-embed: <id> -->` may name. */
+const EMBED = /<!--\s*mdpubs-embed:\s*([A-Za-z0-9_-]{4,64})\s*-->/g;
+
+/**
+ * `<!-- mdpubs-embed: <id> -->` -> a sandboxed iframe showing that HTML pub.
+ * The pub is served by /api/notes/<id>/raw?frame=embed, whose CSP sandboxes it
+ * into its own opaque origin: its scripts run, but can't reach this page, the
+ * reader's session or the network. It reports its height so the frame fits
+ * (src/lib/helpers/embed-frames.ts). Runs after sanitizing, so this is the
+ * only way an mdpubs-made iframe gets into the page.
+ */
+export function parseEmbeds(html: string, apiUrl: string): string {
+	return html.replace(
+		EMBED,
+		(_m, id: string) =>
+			`<div class="mdpubs-embed not-prose my-6" data-comments-ignore>` +
+			`<iframe src="${apiUrl}/notes/${id}/raw?frame=embed" data-mdpubs-embed="${id}" ` +
+			`sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" ` +
+			`referrerpolicy="no-referrer" loading="lazy" title="Embedded document" ` +
+			`style="display:block;width:100%;height:480px;border:0"></iframe></div>`
+	);
+}
+
+export function parseCustomComponentsInHtml(html: string, opts: { apiUrl?: string } = {}): string {
 	// First decode any HTML entities that might have been escaped
 	const decoded = decodeHtmlEntities(html);
 
@@ -364,7 +388,10 @@ export function parseCustomComponentsInHtml(html: string): string {
 
 	// The markdown parser might convert ::progress to <p>::progress...</p>
 	// or leave it as-is, so we need to handle both cases
-	const result = parseSignAnchors(parseCustomComponents(decoded));
+	// Decoding entities can turn escaped text back into live markup, so the
+	// result is cleaned again here. Embeds are added after, as trusted markup.
+	const cleaned = sanitizeNoteHtml(parseSignAnchors(parseCustomComponents(decoded)));
+	const result = opts.apiUrl ? parseEmbeds(cleaned, opts.apiUrl) : cleaned;
 
 	console.log('[PARSER] Result HTML (first 500 chars):', result.substring(0, 500));
 	console.log('[PARSER] Has data-component:', result.includes('data-component="linear-progress"'));

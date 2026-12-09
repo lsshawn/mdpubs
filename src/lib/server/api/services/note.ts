@@ -32,6 +32,7 @@ import { renderNumberedCode } from '#lib/helpers/code-lines.js';
 import { keepReferencedImages } from '#lib/helpers/image-refs.js';
 import matter from 'gray-matter';
 import { marked } from 'marked';
+import { sanitizeNoteHtml } from '#lib/server/sanitize.js';
 import markedMath from '#lib/server/marked-math.js';
 import markedFootnote from 'marked-footnote';
 import GithubSlugger from 'github-slugger';
@@ -962,7 +963,9 @@ export class NoteService {
 		const originalCodeRenderer = renderer.code.bind(renderer);
 		renderer.code = ((token: { text: string; lang?: string }) =>
 			renderNumberedCode(token.text, token.lang) ??
-			originalCodeRenderer(token as Parameters<typeof originalCodeRenderer>[0])) as typeof renderer.code;
+			originalCodeRenderer(
+				token as Parameters<typeof originalCodeRenderer>[0]
+			)) as typeof renderer.code;
 
 		renderer.heading = (text: unknown, level?: number): string => {
 			// Workaround for environments where marked's renderer is called with the token object
@@ -980,7 +983,10 @@ export class NoteService {
 
 		// breaks: true — single newlines render as <br> so contact/signature
 		// blocks written on consecutive lines don't collapse onto one line.
-		const html = marked(markdownToRender, { renderer, gfm: true, breaks: true }) as string;
+		// Cleaned on every render, never on save (src/lib/server/sanitize.ts).
+		const html = sanitizeNoteHtml(
+			marked(markdownToRender, { renderer, gfm: true, breaks: true }) as string
+		);
 
 		return {
 			frontmatter: parsed.data,
@@ -1073,6 +1079,35 @@ export class NoteService {
 		return [
 			`default-src 'none'`,
 			scriptSrc,
+			`img-src https: data:`,
+			`style-src 'unsafe-inline' https://fonts.googleapis.com`,
+			`font-src https://fonts.gstatic.com data:`,
+			`frame-ancestors ${frameAncestor}`
+		].join('; ');
+	}
+
+	/**
+	 * Reports the document's height to the page around it, so a
+	 * `<!-- mdpubs-embed -->` frame fits its content, and again whenever the page
+	 * asks (it may load before the page starts listening). mdpubs-controlled.
+	 */
+	readonly EMBED_HEIGHT_SCRIPT =
+		`(function(){function s(){parent.postMessage({mdpubsEmbedHeight:Math.ceil(document.documentElement.scrollHeight)},'*')}` +
+		`if(window.ResizeObserver)new ResizeObserver(s).observe(document.documentElement);addEventListener('load',s);` +
+		`addEventListener('message',function(e){if(e.source===parent&&e.data&&e.data.mdpubsEmbedPing)s()});s()})()`;
+
+	/**
+	 * CSP for an HTML pub shown inside a markdown pub (`?frame=embed`). Unlike the
+	 * standalone view its own scripts run, so it can be interactive, but the
+	 * `sandbox` directive puts it in an opaque origin even when the url is opened
+	 * directly: no cookies, no storage, no access to mdpubs pages. default-src
+	 * 'none' keeps it off the network (no fetch, no XHR, no websockets).
+	 */
+	htmlEmbedCsp(frameAncestor: string): string {
+		return [
+			`sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox`,
+			`default-src 'none'`,
+			`script-src 'unsafe-inline'`,
 			`img-src https: data:`,
 			`style-src 'unsafe-inline' https://fonts.googleapis.com`,
 			`font-src https://fonts.gstatic.com data:`,

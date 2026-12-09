@@ -24,6 +24,7 @@ import { requireApiAuth, isAuthError } from '#lib/server/api/auth.js';
 import { resolveNoteId } from '#lib/server/api/http.js';
 import { NoteService } from '#lib/server/api/services/note.js';
 import { parseCustomComponentsInHtml } from '#lib/helpers/custom-components-parser.js';
+import { config } from '#lib/config.js';
 import { NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
 
 const noteService = new NoteService();
@@ -65,7 +66,7 @@ export async function POST(event: RequestEvent): Promise<Response> {
 		);
 
 		return Response.json({
-			html: parseCustomComponentsInHtml(html),
+			html: parseCustomComponentsInHtml(html, { apiUrl: config.apiUrl }),
 			frontmatter,
 			toc
 		});

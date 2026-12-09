@@ -95,24 +95,92 @@ const page = (frontmatter: string) => `---\ntitle: Proposal\n${frontmatter}---\n
 /** publicId → the note. Each spec area gets its own note so tests don't share comments.
  * Add new notes at the end: a comments test fails when the notes before it shift.
  */
-export const NOTES: Record<string, { content: string; isPrivate?: boolean }> = {
-	'e2e-public': { content: page('mdpubs-comments: public\n') },
-	'e2e-live': { content: page('mdpubs-comments: public\nmdpubs-live: true\n') },
-	'e2e-elements': { content: page('mdpubs-comments: public\n') },
-	'e2e-edit': { content: page('mdpubs-comments: public\n') },
-	'e2e-owner': { content: page('mdpubs-comments: public\n') },
-	'e2e-mobile': { content: page('mdpubs-comments: public\n') },
-	'e2e-users': { content: page('mdpubs-comments: true\n') },
-	'e2e-email': { content: page('mdpubs-comments: public\nmdpubs-comments-email: required\n') },
-	'e2e-noemail': { content: page('mdpubs-comments: public\nmdpubs-comments-email: off\n') },
-	'e2e-off': { content: page('') },
-	'e2e-history': { content: page('mdpubs-comments: public\nmdpubs-history: public\n') },
-	'e2e-history-only': { content: page('mdpubs-history: public\n') },
-	'e2e-report': {
-		content: `---\ntitle: Annual report\nmdpubs-comments: public\n---\n${report}`
-	},
-	// Private, and no comments key: only an embed token opens it and turns comments on.
-	'e2e-embed': { content: page(''), isPrivate: true },
-	'e2e-private': { content: page('mdpubs-comments: public\n'), isPrivate: true },
-	'e2e-gear': { content: page('mdpubs-comments: public\n') }
-};
+export const NOTES: Record<string, { content: string; isPrivate?: boolean; ext?: 'md' | 'html' }> =
+	{
+		'e2e-public': { content: page('mdpubs-comments: public\n') },
+		'e2e-live': { content: page('mdpubs-comments: public\nmdpubs-live: true\n') },
+		'e2e-elements': { content: page('mdpubs-comments: public\n') },
+		'e2e-edit': { content: page('mdpubs-comments: public\n') },
+		'e2e-owner': { content: page('mdpubs-comments: public\n') },
+		'e2e-mobile': { content: page('mdpubs-comments: public\n') },
+		'e2e-users': { content: page('mdpubs-comments: true\n') },
+		'e2e-email': { content: page('mdpubs-comments: public\nmdpubs-comments-email: required\n') },
+		'e2e-noemail': { content: page('mdpubs-comments: public\nmdpubs-comments-email: off\n') },
+		'e2e-off': { content: page('') },
+		'e2e-history': { content: page('mdpubs-comments: public\nmdpubs-history: public\n') },
+		'e2e-history-only': { content: page('mdpubs-history: public\n') },
+		'e2e-report': {
+			content: `---\ntitle: Annual report\nmdpubs-comments: public\n---\n${report}`
+		},
+		// Private, and no comments key: only an embed token opens it and turns comments on.
+		'e2e-embed': { content: page(''), isPrivate: true },
+		'e2e-private': { content: page('mdpubs-comments: public\n'), isPrivate: true },
+		'e2e-gear': { content: page('mdpubs-comments: public\n') },
+		// A letter: letterhead plus the medium header, short form.
+		'e2e-letter': {
+			content: `---
+title: Proposal for Acme
+description: Onboarding and billing, built in ten weeks
+date: 2026-12-03
+author: Dana Owner
+mdpubs-header: medium
+mdpubs-letterhead:
+  name: Example Labs Sdn. Bhd.
+  logo: /favicon.png
+  tagline: Software for growing companies
+  lines:
+    - Company No. 202101012345
+    - hello@example.test
+  color: "#0f766e"
+---
+${body}`
+		},
+		// The long form, with a logo that must not render and a colour that must not apply.
+		'e2e-medium': {
+			content: `---
+title: What I learned
+mdpubs-header:
+  style: medium
+  author: Riley Member
+  byline: Engineer
+  cover: /favicon.png
+  caption: The cover
+  reading-time: false
+mdpubs-letterhead:
+  name: Unsafe Co
+  logo: "javascript:alert(1)"
+  color: "red; background: url(https://evil.test/x)"
+---
+${body}`
+		},
+		// An interactive HTML pub, and a markdown doc that embeds it next to raw HTML
+		// that must not run.
+		'e2e-widget': {
+			ext: 'html',
+			content: `<!doctype html><html><body style="margin:0;font-family:sans-serif">
+<div id="out" style="height:900px;background:#eef">waiting</div>
+<button id="go" onclick="document.getElementById('out').textContent='clicked'">Go</button>
+<script>document.getElementById('out').textContent = 'script ran'; window.__cookie = document.cookie;</script>
+</body></html>`
+		},
+		'e2e-embedder': {
+			content: `---
+title: Embedding
+---
+
+Before the widget.
+
+<!-- mdpubs-embed: e2e-widget -->
+
+<div id="raw" style="color:#0f766e;background:url(https://evil.test/x.png)" onmouseover="window.__pwned=1">styled text</div>
+
+<img src="/favicon.png" onerror="window.__pwned=1">
+
+<script>window.__pwned = 1</script>
+
+&lt;img src=x onerror="window.__pwned=1"&gt;
+
+After the widget.
+`
+		}
+	};

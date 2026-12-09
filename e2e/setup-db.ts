@@ -38,8 +38,8 @@ for (const u of [OWNER, MEMBER]) {
 for (const [publicId, note] of Object.entries(NOTES)) {
 	await db.execute({
 		sql: `insert into notes (public_id, user_id, title, content, file_extension, version, created_at, updated_at, tags, is_private)
-		      values (?, ?, 'Proposal', ?, 'md', 1, ?, ?, '[]', ?)`,
-		args: [publicId, OWNER.id, note.content, now, now, note.isPrivate ? 1 : 0]
+		      values (?, ?, 'Proposal', ?, ?, 1, ?, ?, '[]', ?)`,
+		args: [publicId, OWNER.id, note.content, note.ext ?? 'md', now, now, note.isPrivate ? 1 : 0]
 	});
 }
 db.close();

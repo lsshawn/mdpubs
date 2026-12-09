@@ -76,7 +76,11 @@ Rules:
 
 ## Raw HTML inside a markdown document
 
-A `.md` pub is rendered with `marked` and **no sanitizer**, so raw HTML written in the body reaches the page as live markup. Use it when markdown can't express the layout — bordered callouts, side-by-side signature columns, a table with merged cells, inline colour.
+A `.md` pub may carry raw HTML for layout markdown can't express: bordered callouts, side-by-side signature columns, a table with merged cells, inline colour, chat bubbles. Every render runs it through an allowlist (`src/lib/server/sanitize.ts`); the stored file is never changed.
+
+- **Kept:** ordinary markup, tables, images, video, `<details>`, `<mark>`, inline `style`, iframes from YouTube, Vimeo, Loom, Figma, CodePen, Spotify and Google, and the `mdpubs-sign-here` / `mdpubs-embed` comments.
+- **Dropped:** `<script>`, `<style>`, `<link>`, event handlers (`onclick`…), `javascript:` links, forms, other iframes, and any style declaration with `url(...)` or `position: fixed/sticky`.
+- **Interactive HTML goes in its own pub.** Publish it as a whole-file `.html` pub and put `<!-- mdpubs-embed: <its id> -->` on a line of its own. It shows in a sandboxed frame that runs its scripts in a separate origin (no cookies, no network) and grows to fit. The embedded pub must be public.
 
 ```markdown
 Ordinary markdown paragraph.
@@ -95,10 +99,10 @@ Rules that actually bite (verified against the renderer):
 - **`breaks: true` is on, and it only affects inline HTML.** A `<span>` that spans two source lines _inside a paragraph_ gets a `<br>` inserted at the newline. Keep inline HTML on one line. Block-level HTML is unaffected.
 - **Never indent block HTML 4+ spaces.** That makes it a markdown code block, so it renders as escaped text instead of markup.
 - **Markdown does not process inside a tight HTML block.** `**bold**` on a line directly inside `<div>...</div>` stays literal asterisks. Put a blank line after the opening tag (and before the closing one) if you need markdown to run inside — then it does.
-- **To _show_ HTML rather than run it**, put it in a fenced block or backticks. Entity decoding deliberately skips `<pre>` and `<code>`, so escaped markup stays visible there; outside them it would decode into live tags and the text would vanish.
+- **To _show_ HTML rather than run it**, put it in a fenced block or backticks. Entity decoding deliberately skips `<pre>` and `<code>`, so escaped markup stays visible there; outside them it would decode into tags (cleaned, so harmless) and the text would vanish.
 - **Signed documents lock.** HTML edits change the signed body like any other edit, so a change after the first signature is rejected with `409`. Settle layout before sending the link.
 
-This is the markdown path. A whole-file `.html` pub (`file_extension: html`) is different — it is served verbatim in a sandboxed iframe and uses the comment markers from the note above, not frontmatter.
+This is the markdown path. A whole-file `.html` pub (`file_extension: html`) is different — it is served verbatim in a sandboxed iframe and uses the comment markers from the note above, not frontmatter. Shown on its own its scripts never run; embedded with `mdpubs-embed` (`/api/notes/<id>/raw?frame=embed`) they run under a CSP `sandbox`.
 
 ## Margin comments
 
@@ -155,6 +159,37 @@ mdpubs-history: public # let every reader see the history. Omit = only the owner
 Leave it out when earlier wording should stay out of sight (an old price, a
 dropped clause). Add it when a client needs to see what you changed after their
 comments.
+
+## Letterhead and header style
+
+Two optional frontmatter keys set the top of a markdown pub. Both are read and checked in `src/lib/helpers/doc-header.ts`: image urls must be `https://`, `http://` or a site path, and colours must be a plain hex, `rgb()`, `hsl()`, `oklch()` or named colour. Anything else is dropped.
+
+```yaml
+mdpubs-letterhead:
+  name: 108 Labs Sdn. Bhd.
+  logo: https://img.mdpubs.com/logo.png
+  tagline: Software for growing companies
+  lines:                       # up to 8 small lines: company no., address, email
+    - Company No. 202101012345
+    - hello@108labs.ai
+  color: "#0f766e"             # name and the rule under the letterhead
+  align: split                 # split (logo left, lines right) | left | center
+  logo-height: 48              # px, 24 to 120
+
+mdpubs-header: medium          # Medium-style: big title, subtitle, author row, cover
+# or, to customise it:
+mdpubs-header:
+  style: medium
+  author: Shawn                # else the top-level `author`
+  avatar: https://...          # else the author's initials
+  byline: Founder, 108 Labs
+  cover: https://...           # wide image under the header
+  caption: Kuala Lumpur, 2026
+  accent: "#0ea5e9"            # the initials circle
+  reading-time: false          # on by default
+```
+
+The letterhead prints with its colours. `mdpubs-hide-meta: true` hides the author row. Without either key the page looks as before. e2e: `e2e/doc-header.spec.ts`.
 
 ## Steps
 

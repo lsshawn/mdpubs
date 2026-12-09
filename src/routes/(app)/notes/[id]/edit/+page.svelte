@@ -4,6 +4,7 @@
 	import { beforeNavigate } from '$app/navigation';
 	import { formatDateTime } from '#lib/helpers/index.js';
 	import { onMount } from 'svelte';
+	import { watchEmbedHeights } from '#lib/helpers/embed-frames.js';
 	import { LiveRoom } from '#lib/live/room.svelte.js';
 	import LivePresence from '#lib/live/LivePresence.svelte';
 
@@ -38,6 +39,8 @@
 
 	let textarea: HTMLTextAreaElement | undefined = $state();
 	let previewEl: HTMLElement | undefined = $state();
+	// <!-- mdpubs-embed --> frames in the preview fit their content.
+	onMount(() => watchEmbedHeights(() => previewEl));
 
 	let dirty = $derived(content !== savedContent);
 
