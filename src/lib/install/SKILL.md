@@ -109,13 +109,43 @@ mdpubs status acme-proposal.md
 Prints JSON with each signer's `signed` and `signedAt`, and `complete` once
 everyone has signed.
 
+## 4. Read and answer comments
+
+```sh
+mdpubs comments acme-proposal.md
+```
+
+Prints JSON: each comment's `id`, `body`, `authorName`, `quote` (the text it
+sits on), `parentId` for replies, and `resolvedAt` once it's dealt with. Skip
+resolved ones unless the user asks.
+
+When the user asks you to work through the feedback: change the markdown for
+each open comment, `mdpubs publish` the file, then answer and close it.
+
+```sh
+mdpubs reply acme-proposal.md <comment-id> "Changed the deposit to 30%."
+mdpubs resolve acme-proposal.md <comment-id>
+```
+
+Write replies as the user, short and plain. `--reopen` on `resolve` undoes it.
+Comments must be turned on for the document (`mdpubs-comments` above).
+
+To get comments pushed to a server instead, a company owner adds a webhook
+under the company's settings at `__ORIGIN__/orgs`.
+
+## Keep it current
+
+`mdpubs update` fetches the latest CLI and this skill. Run it when a command
+here is missing from `mdpubs` or the user asks for something this skill
+doesn't cover.
+
 ## Errors
 
 - "not logged in" or "revoked": run `mdpubs login`, show the user the link it
   prints, wait for them to say they clicked Allow, then run `mdpubs login`
   again.
 - "subscription is not active": tell the user to renew at
-  **ORIGIN**/account.
+  `__ORIGIN__/account`.
 
 Never read, print or copy anything in `~/.config/mdpubs`. It holds the user's
 access token.

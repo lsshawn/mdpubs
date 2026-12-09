@@ -19,9 +19,11 @@ chmod +x "$BIN_DIR/mdpubs"
 echo "Installed the mdpubs CLI to $BIN_DIR/mdpubs"
 
 # The skill goes to every agent found on this machine. Claude Code if none.
+# Codex reads skills from ~/.agents/skills, not ~/.codex.
 installed=0
-for home in "$HOME/.claude" "$HOME/.codex"; do
-	if [ -d "$home" ]; then
+for pair in "$HOME/.claude:$HOME/.claude" "$HOME/.codex:$HOME/.agents"; do
+	agent="${pair%%:*}" home="${pair#*:}"
+	if [ -d "$agent" ]; then
 		mkdir -p "$home/skills/mdpubs"
 		curl -fsSL "$ORIGIN/install/skill" -o "$home/skills/mdpubs/SKILL.md"
 		echo "Installed the mdpubs skill to $home/skills/mdpubs"

@@ -4,6 +4,10 @@
 #   mdpubs login            connect this machine to your mdpubs account
 #   mdpubs publish FILE.md  publish or update; prints the link to send
 #   mdpubs status FILE.md   who has signed (also takes a document id)
+#   mdpubs comments FILE.md            comments on the document, as JSON
+#   mdpubs reply FILE.md COMMENT_ID TEXT    answer a comment
+#   mdpubs resolve FILE.md COMMENT_ID [--reopen]
+#   mdpubs update           get the latest CLI and skill
 #   mdpubs logout           forget this machine's token
 #
 # The token lives in ~/.config/mdpubs/auth-header and is passed to curl with
@@ -24,6 +28,11 @@ field() { sed -n "s/^$1=//p"; }
 # A top-level string field out of one-line JSON. Quotes inside JSON strings are
 # escaped, so `"key":"` only ever matches a real key.
 json_field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
+
+# stdin as the inside of a JSON string: escapes \\ " tab, and joins lines with \\n.
+json_escape() {
+	awk 'BEGIN { ORS = "" } { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\t/, "\\t"); gsub(/\r/, ""); if (NR > 1) print "\\n"; print }'
+}
 
 open_url() {
 	if command -v open >/dev/null 2>&1 && [ "$(uname)" = Darwin ]; then open "$1" >/dev/null 2>&1 && return 0; fi
@@ -148,15 +157,62 @@ cmd_publish() {
 	echo "Published: ${url:-$ORIGIN/$id}"
 }
 
-cmd_status() {
+# A document id from a published file, or the id itself.
+note_id() {
 	ref="${1:-}"
-	[ -n "$ref" ] || die "usage: mdpubs status FILE.md|ID"
-	require_auth
+	[ -n "$ref" ] || die "$2"
 	if [ -f "$ref" ]; then
 		ref=$(frontmatter mdpubs "$ref")
 		[ -n "$ref" ] || die "that file has not been published yet."
 	fi
-	request "$ORIGIN/api/notes/$ref/sign"
+	printf '%s' "$ref"
+}
+
+cmd_status() {
+	id=$(note_id "${1:-}" "usage: mdpubs status FILE.md|ID")
+	require_auth
+	request "$ORIGIN/api/notes/$id/sign"
+}
+
+cmd_comments() {
+	id=$(note_id "${1:-}" "usage: mdpubs comments FILE.md|ID")
+	require_auth
+	request "$ORIGIN/api/notes/$id/comments"
+}
+
+cmd_reply() {
+	usage="usage: mdpubs reply FILE.md|ID COMMENT_ID TEXT"
+	id=$(note_id "${1:-}" "$usage")
+	[ -n "${2:-}" ] && [ -n "${3:-}" ] || die "$usage"
+	require_auth
+	json="{\"parentId\":\"$(printf '%s' "$2" | json_escape)\",\"body\":\"$(printf '%s' "$3" | json_escape)\"}"
+	request -X POST -H 'content-type: application/json' -d "$json" "$ORIGIN/api/notes/$id/comments" >/dev/null
+	echo "Replied."
+}
+
+cmd_resolve() {
+	usage="usage: mdpubs resolve FILE.md|ID COMMENT_ID [--reopen]"
+	id=$(note_id "${1:-}" "$usage")
+	[ -n "${2:-}" ] || die "$usage"
+	state=true; done_msg="Resolved."
+	[ "${3:-}" = "--reopen" ] && { state=false; done_msg="Reopened."; }
+	require_auth
+	request -X PATCH -H 'content-type: application/json' -d "{\"resolved\":$state}" \
+		"$ORIGIN/api/notes/$id/comments/$2" >/dev/null
+	echo "$done_msg"
+}
+
+# Same files the installer fetches, without logging in again.
+cmd_update() {
+	self=$(command -v mdpubs 2>/dev/null || echo "$HOME/.local/bin/mdpubs")
+	tmp="$self.new"
+	curl -fsSL "$ORIGIN/install/cli" -o "$tmp" || die "could not reach $ORIGIN"
+	chmod +x "$tmp" && mv "$tmp" "$self"
+	for home in "$HOME/.claude" "$HOME/.codex" "$HOME/.agents"; do
+		[ -f "$home/skills/mdpubs/SKILL.md" ] || continue
+		curl -fsSL "$ORIGIN/install/skill" -o "$home/skills/mdpubs/SKILL.md" && echo "Updated the skill in $home/skills/mdpubs"
+	done
+	echo "Updated the CLI at $self"
 }
 
 case "${1:-}" in
@@ -164,5 +220,9 @@ case "${1:-}" in
 	logout) rm -f "$AUTH" "$PENDING"; echo "Logged out. Revoke the token at $ORIGIN/account too if this machine is gone." ;;
 	publish) shift; cmd_publish "$@" ;;
 	status) shift; cmd_status "$@" ;;
-	*) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 1 ;;
+	comments) shift; cmd_comments "$@" ;;
+	reply) shift; cmd_reply "$@" ;;
+	resolve) shift; cmd_resolve "$@" ;;
+	update) cmd_update ;;
+	*) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac
