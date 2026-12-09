@@ -14,6 +14,9 @@ declare global {
 			ASSETS: import('@cloudflare/workers-types').Fetcher;
 			// The mdpubs-live Worker (live/): presence rooms, one per note.
 			LIVE?: { notify(noteId: string, msg: unknown): Promise<void> };
+			// Domain check token from platform.openai.com/plugins (served at
+			// /.well-known/openai-apps-challenge). Set with `wrangler secret put`.
+			OPENAI_APPS_CHALLENGE?: string;
 		}
 	}
 
