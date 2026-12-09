@@ -9,6 +9,7 @@ import { optionalApiAuth, requireApiAuth, isAuthError } from '#lib/server/api/au
 import { resolveNoteId } from '#lib/server/api/http.js';
 import { config } from '#lib/server/api/config.js';
 import { NoteService } from '#lib/server/api/services/note.js';
+import { emitWebhook } from '#lib/server/webhooks.js';
 import { signService, SignError } from '#lib/server/api/services/sign.js';
 import { database, NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
 import { canReopenSigning } from '#lib/server/org.js';
@@ -128,6 +129,14 @@ export async function POST(event: RequestEvent): Promise<Response> {
 			location,
 			userAgent
 		});
+		if (state.complete) {
+			emitWebhook(
+				note,
+				'sign.completed',
+				{ signers: state.signers.map((x) => ({ name: x.name, email: x.email })) },
+				event.url.origin
+			);
+		}
 		state = await signService.withSignatureImageUrls(note, state);
 		return Response.json(state);
 	} catch (error) {

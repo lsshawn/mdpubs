@@ -13,6 +13,7 @@ import {
 	updateComment
 } from '#lib/server/api/services/comments.js';
 import { notifyLive } from '#lib/server/live.js';
+import { commentData, emitWebhook } from '#lib/server/webhooks.js';
 
 export async function PATCH(event: RequestEvent): Promise<Response> {
 	const auth = await optionalApiAuth(event);
@@ -33,10 +34,21 @@ export async function PATCH(event: RequestEvent): Promise<Response> {
 				clientIp(event.request)
 			);
 			notifyLive(event.params.id!, note.content, { t: 'comments' });
-			return Response.json(edited);
+			if (edited.editedAt) {
+				emitWebhook(note, 'comment.edited', commentData(edited.row, note), event.url.origin);
+			}
+			return Response.json({ body: edited.body, editedAt: edited.editedAt });
 		}
-		await updateComment(note, viewer, event.params.commentId!, input);
+		const { row, resolved } = await updateComment(note, viewer, event.params.commentId!, input);
 		notifyLive(event.params.id!, note.content, { t: 'comments' });
+		if (resolved !== undefined) {
+			emitWebhook(
+				note,
+				resolved ? 'comment.resolved' : 'comment.reopened',
+				commentData(row, note),
+				event.url.origin
+			);
+		}
 		return Response.json({ ok: true });
 	} catch (error) {
 		return fail(error);
@@ -48,8 +60,9 @@ export async function DELETE(event: RequestEvent): Promise<Response> {
 	if (isAuthError(auth)) return auth;
 	try {
 		const { note, viewer } = await access(event, auth);
-		await deleteComment(note, viewer, event.params.commentId!);
+		const row = await deleteComment(note, viewer, event.params.commentId!);
 		notifyLive(event.params.id!, note.content, { t: 'comments' });
+		emitWebhook(note, 'comment.deleted', commentData(row, note), event.url.origin);
 		return Response.json({ ok: true });
 	} catch (error) {
 		return fail(error);

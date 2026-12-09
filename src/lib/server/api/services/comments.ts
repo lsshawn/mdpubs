@@ -45,6 +45,10 @@ export type CommentDto = {
 	byOwner: boolean;
 	/** Only sent to people who can moderate. */
 	authorEmail?: string | null;
+	/** Who the embedding app said wrote it (its embed viewer.id). Only sent to people who can moderate. */
+	viewerId?: string | null;
+	/** The note's version when it was written; null for comments older than this field. */
+	noteVersion: number | null;
 	/** The viewer wrote it, so may delete it. */
 	mine: boolean;
 	resolvedAt: number | null;
@@ -112,7 +116,13 @@ export type Viewer = {
 	user: User | null;
 	key?: string | null;
 	/** Reading inside another app's embed: the name it vouches for, and whether comments are on regardless. */
-	embed?: { name: string; comments: boolean };
+	embed?: { name: string; comments: boolean; id?: string };
+	/**
+	 * Called with an API key or from MCP, not a browser. The note's owner then
+	 * reaches its comments even when its frontmatter leaves them off (comments
+	 * made through another app's embed, say), so a script can read and answer them.
+	 */
+	viaKey?: boolean;
 };
 
 /** The note's own comment settings, or comments switched on by the app embedding it. */
@@ -128,8 +138,17 @@ async function moderates(note: Note, viewer: Viewer): Promise<boolean> {
 	return !!viewer.user && (await canManageNote(note, viewer.user.id));
 }
 
-export async function getCommentsState(note: Note, viewer: Viewer): Promise<CommentsState> {
+/** configFor, plus the owner's key reaching comments the frontmatter leaves off. */
+async function effectiveConfig(note: Note, viewer: Viewer): Promise<CommentsConfig> {
 	const config = configFor(note, viewer);
+	if (config.enabled || !viewer.viaKey || !(await moderates(note, viewer))) return config;
+	const ext = (note.fileExtension || '').toLowerCase();
+	if (ext === 'html' || ext === 'htm') return config;
+	return { enabled: true, guests: false, email: 'off' };
+}
+
+export async function getCommentsState(note: Note, viewer: Viewer): Promise<CommentsState> {
+	const config = await effectiveConfig(note, viewer);
 	if (!config.enabled) {
 		return { ...config, canComment: false, canModerate: false, viewer: null, comments: [] };
 	}
@@ -195,11 +214,15 @@ function toDto(
 		byOwner: !!c.userId && c.userId === note.userId,
 		mine:
 			(!!user && c.userId === user.id) || (!c.userId && !!keyHash && c.authorKeyHash === keyHash),
+		noteVersion: c.noteVersion ?? null,
 		resolvedAt: millis(c.resolvedAt),
 		editedAt: millis(editedAt),
 		createdAt: c.createdAt.getTime()
 	};
-	if (canModerate) dto.authorEmail = c.authorEmail;
+	if (canModerate) {
+		dto.authorEmail = c.authorEmail;
+		dto.viewerId = c.viewerId ?? null;
+	}
 	return dto;
 }
 
@@ -220,7 +243,7 @@ export async function addComment(
 	input: NewCommentInput,
 	ipAddress: string | null
 ): Promise<CommentDto> {
-	const config = configFor(note, viewer);
+	const config = await effectiveConfig(note, viewer);
 	if (!config.enabled) throw new CommentError('Comments are off for this document.', 403);
 	if (!viewer.user && !viewer.embed && !config.guests) {
 		throw new CommentError('Log in to comment on this document.', 401);
@@ -318,7 +341,9 @@ export async function addComment(
 			authorName,
 			authorEmail,
 			authorKeyHash,
-			ipAddress
+			ipAddress,
+			viewerId: viewer.embed?.id ?? null,
+			noteVersion: note.version ?? 1
 		})
 		.returning();
 
@@ -354,7 +379,7 @@ export async function updateComment(
 	viewer: Viewer,
 	commentId: string,
 	input: { resolved?: unknown; anchor?: unknown }
-): Promise<void> {
+): Promise<{ row: NoteComment; resolved?: boolean }> {
 	if (!(await moderates(note, viewer))) {
 		throw new CommentError('Only the document owner can do that.', 403);
 	}
@@ -371,12 +396,20 @@ export async function updateComment(
 		if (!anchor) throw new CommentError('Bad anchor.');
 		set.anchor = anchor;
 	}
-	if (!Object.keys(set).length) return;
+	if (!Object.keys(set).length) return { row };
 	await db.update(noteComment).set(set).where(eq(noteComment.id, row.id));
+	// `resolved` only when it changed, so re-sending the same state fires no event.
+	const was = !!row.resolvedAt;
+	const now = typeof input.resolved === 'boolean' ? input.resolved : was;
+	return { row: { ...row, ...set }, resolved: now !== was ? now : undefined };
 }
 
 /** Delete a comment: its writer, or a moderator. Deleting the first comment removes the thread. */
-export async function deleteComment(note: Note, viewer: Viewer, commentId: string): Promise<void> {
+export async function deleteComment(
+	note: Note,
+	viewer: Viewer,
+	commentId: string
+): Promise<NoteComment> {
 	const row = await getComment(note, commentId);
 	const keyHash = viewer.key ? sha256Hex(viewer.key) : null;
 	const mine =
@@ -386,6 +419,7 @@ export async function deleteComment(note: Note, viewer: Viewer, commentId: strin
 		throw new CommentError('You can only delete your own comments.', 403);
 	}
 	await db.update(noteComment).set({ deletedAt: new Date() }).where(eq(noteComment.id, row.id));
+	return row;
 }
 
 function isMine(row: NoteComment, viewer: Viewer): boolean {
@@ -407,7 +441,7 @@ export async function editComment(
 	commentId: string,
 	input: unknown,
 	ipAddress: string | null
-): Promise<{ body: string; editedAt: number | null }> {
+): Promise<{ body: string; editedAt: number | null; row: NoteComment }> {
 	const row = await getComment(note, commentId);
 	if (!isMine(row, viewer)) throw new CommentError('You can only edit your own comments.', 403);
 	const body = typeof input === 'string' ? input.trim() : '';
@@ -415,7 +449,7 @@ export async function editComment(
 	if (body.length > BODY_MAX) {
 		throw new CommentError(`Keep the comment under ${BODY_MAX} characters.`);
 	}
-	if (body === row.body) return { body, editedAt: null };
+	if (body === row.body) return { body, editedAt: null, row };
 
 	const at = new Date();
 	// The audit row first: an edit must never land without its record.
@@ -429,7 +463,7 @@ export async function editComment(
 		createdAt: at
 	});
 	await db.update(noteComment).set({ body }).where(eq(noteComment.id, row.id));
-	return { body, editedAt: Math.floor(at.getTime() / 1000) * 1000 };
+	return { body, editedAt: Math.floor(at.getTime() / 1000) * 1000, row: { ...row, body } };
 }
 
 export type CommentEditDto = { before: string; after: string; at: number };

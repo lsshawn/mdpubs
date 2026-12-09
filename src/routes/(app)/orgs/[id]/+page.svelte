@@ -1,5 +1,6 @@
 <script lang="ts">
 	import CopyableText from '#lib/components/CopyableText.svelte';
+	import OrgWebhooks from './OrgWebhooks.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -168,6 +169,15 @@
 					</div>
 				</div>
 			{/if}
+		{/if}
+	</section>
+
+	<section class="mb-10 rounded-lg border border-base-300 p-6" id="webhooks">
+		<h2 class="mb-1 text-xl font-bold">Webhooks</h2>
+		{#if data.canManage}
+			<OrgWebhooks slug={data.org.slug} initial={data.webhooks} events={data.webhookEvents} />
+		{:else}
+			<p class="text-sm text-base-content/60">Only owners and admins can manage webhooks.</p>
 		{/if}
 	</section>
 

@@ -44,11 +44,14 @@ export async function access(
 			viewer: {
 				user: null,
 				key: embedCommentKey(grant),
-				embed: { name: grant.m, comments: grant.c }
+				embed: { name: grant.m, comments: grant.c, id: grant.u }
 			}
 		};
 	}
-	return { note, viewer: { user: auth.user, key: commentKey(event.request) } };
+	return {
+		note,
+		viewer: { user: auth.user, key: commentKey(event.request), viaKey: auth.usedApiKey }
+	};
 }
 
 /** The secret a guest's browser keeps so it can delete its own comments. */

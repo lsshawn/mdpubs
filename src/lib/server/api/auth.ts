@@ -194,6 +194,17 @@ async function withinScope(
 			{ status: 403 }
 		);
 	}
+	// Its own company's webhooks: the route checks the company is this key's.
+	if (event.route.id?.startsWith('/api/orgs/[slug]/webhooks')) return auth;
+	if (event.route.id?.startsWith('/api/webhooks')) {
+		return Response.json(
+			{
+				error:
+					"This key is limited to one company: manage that company's webhooks at /api/orgs/<company>/webhooks (CLI: --company <slug>)."
+			},
+			{ status: 403 }
+		);
+	}
 	if (!event.route.id?.startsWith('/api/notes')) {
 		return Response.json(
 			{ error: 'This key is limited to one company and cannot be used here.' },

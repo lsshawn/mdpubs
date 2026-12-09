@@ -21,6 +21,7 @@ import { type RequestEvent } from '@sveltejs/kit';
 import { requireApiAuth, isAuthError } from '#lib/server/api/auth.js';
 import { resolveNoteId } from '#lib/server/api/http.js';
 import { config } from '#lib/server/api/config.js';
+import { emitWebhook } from '#lib/server/webhooks.js';
 import { signService, SignError } from '#lib/server/api/services/sign.js';
 import { database, NotFoundError } from '#lib/server/api/db.js';
 import { env } from 'cloudflare:workers';
@@ -120,6 +121,14 @@ export async function POST(event: RequestEvent): Promise<Response> {
 				undefined,
 			userAgent: req.headers.get('user-agent') || undefined
 		});
+		if (state.complete) {
+			emitWebhook(
+				note,
+				'sign.completed',
+				{ signers: state.signers.map((x) => ({ name: x.name, email: x.email })) },
+				event.url.origin
+			);
+		}
 		state = await signService.withSignatureImageUrls(note, state);
 		return Response.json(state);
 	} catch (error) {

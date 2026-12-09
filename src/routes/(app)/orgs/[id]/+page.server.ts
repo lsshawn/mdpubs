@@ -4,6 +4,8 @@ import { organization, orgMember, user as userTable } from '#lib/server/db/schem
 import { eq } from 'drizzle-orm';
 import { getOrgRole } from '#lib/server/org.js';
 import { PUBLIC_CNAME_TARGET, PUBLIC_DOMAIN } from '$app/env/public';
+import { listHooks } from '#lib/server/webhooks.js';
+import { WEBHOOK_EVENTS } from '#lib/helpers/webhook.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -26,6 +28,10 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		.innerJoin(userTable, eq(orgMember.userId, userTable.id))
 		.where(eq(orgMember.orgId, org.id));
 
+	const canManage = role === 'owner' || role === 'admin';
+	// Webhook URLs can carry tokens: owners and admins only.
+	const webhooks = canManage ? await listHooks({ orgId: org.id }) : [];
+
 	const cnameTarget = PUBLIC_CNAME_TARGET || `cname.${PUBLIC_DOMAIN || 'mdpubs.com'}`;
 
 	return {
@@ -37,7 +43,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			domainStatus: org.domainStatus
 		},
 		role,
-		canManage: role === 'owner' || role === 'admin',
+		canManage,
+		webhooks,
+		webhookEvents: [...WEBHOOK_EVENTS],
 		members,
 		currentUserId: locals.user.id,
 		cnameTarget

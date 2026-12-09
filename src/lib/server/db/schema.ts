@@ -400,6 +400,11 @@ export const noteComment = sqliteTable(
 		authorKeyHash: text('author_key_hash'),
 		// For the per-IP rate limit on guest comments.
 		ipAddress: text('ip_address'),
+		// Who the embedding app said this is (the embed token's viewer.id, e.g.
+		// "cgpt:123"), so that app can tell which of its users wrote it. Null otherwise.
+		viewerId: text('viewer_id'),
+		// The note's version when the comment was written.
+		noteVersion: integer('note_version'),
 		resolvedAt: integer('resolved_at', { mode: 'timestamp' }),
 		resolvedByUserId: text('resolved_by_user_id'),
 		createdAt: integer('created_at', { mode: 'timestamp' })
@@ -538,6 +543,44 @@ export const oauthCode = sqliteTable(
 	})
 );
 
+/**
+ * Where to POST when something happens on a note: a comment, a reply, a
+ * resolve, an update, a completed signing. A company's hook (`orgId` set) hears
+ * every note filed under that company, whoever wrote it; a personal one (no
+ * `orgId`) hears its maker's notes that are not filed under a company. Signed
+ * with `secret` (HMAC-SHA256), so the receiver can check the call came from
+ * mdpubs. `tag` narrows it to notes carrying that tag. See src/lib/server/webhooks.ts.
+ */
+export const webhook = sqliteTable(
+	'webhooks',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => `wh_${nanoid()}`),
+		// Who made it. For a company hook, only a record: the company owns it.
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		orgId: text('org_id').references(() => organization.id, { onDelete: 'cascade' }),
+		url: text('url').notNull(),
+		secret: text('secret').notNull(),
+		// Event names, or ["*"] for all.
+		events: text('events', { mode: 'json' }).notNull().$type<string[]>(),
+		tag: text('tag'),
+		lastStatus: integer('last_status'),
+		lastError: text('last_error'),
+		lastAt: integer('last_at', { mode: 'timestamp' }),
+		createdAt: integer('created_at', { mode: 'timestamp' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(t) => ({
+		userIdx: index('idx_webhooks_user_id').on(t.userId),
+		orgIdx: index('idx_webhooks_org_id').on(t.orgId)
+	})
+);
+
+export type Webhook = typeof webhook.$inferSelect;
 export type Organization = typeof organization.$inferSelect;
 export type NewOrganization = typeof organization.$inferInsert;
 export type OrgMember = typeof orgMember.$inferSelect;

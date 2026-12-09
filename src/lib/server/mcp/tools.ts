@@ -13,6 +13,16 @@ import {
 } from '#lib/server/api/services/note.js';
 import { signService } from '#lib/server/api/services/sign.js';
 import { noteUrl } from '#lib/server/tokens.js';
+import { canManageNote } from '#lib/server/org.js';
+import { notifyLive } from '#lib/server/live.js';
+import { commentData, emitWebhook } from '#lib/server/webhooks.js';
+import {
+	addComment,
+	CommentError,
+	getCommentsState,
+	updateComment,
+	type CommentDto
+} from '#lib/server/api/services/comments.js';
 
 const noteService = new NoteService();
 
@@ -108,8 +118,96 @@ export const tools = [
 		description: 'Who has signed a document, who has not, and whether it is complete.',
 		inputSchema: { type: 'object', properties: { id: idParam }, required: ['id'] },
 		annotations: { readOnlyHint: true }
+	},
+	{
+		name: 'list_comments',
+		title: 'Read comments',
+		description:
+			'The comment threads on a document: who wrote what, on which passage, and whether the thread is resolved. Open threads only unless include_resolved is true. Works on your documents and on documents of a company you manage.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				id: idParam,
+				include_resolved: { type: 'boolean', description: 'Also list resolved threads.' }
+			},
+			required: ['id']
+		},
+		annotations: { readOnlyHint: true }
+	},
+	{
+		name: 'reply_to_comment',
+		title: 'Reply to a comment',
+		description:
+			'Post a reply in a comment thread, as the signed-in user. Readers see it in the margin straight away.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				id: idParam,
+				comment_id: {
+					type: 'string',
+					description: 'Any comment in the thread, from list_comments.'
+				},
+				body: { type: 'string', description: 'The reply, plain text.' }
+			},
+			required: ['id', 'comment_id', 'body']
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
+	},
+	{
+		name: 'resolve_comment',
+		title: 'Resolve a comment thread',
+		description:
+			'Mark a comment thread resolved once it is dealt with, or reopen it with reopen: true.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				id: idParam,
+				comment_id: { type: 'string', description: 'The first comment of the thread.' },
+				reopen: { type: 'boolean', description: 'Reopen a resolved thread instead.' }
+			},
+			required: ['id', 'comment_id']
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
 	}
 ];
+
+/** A document the user may moderate: their own, or one of a company they own or run. */
+async function managedNote(user: User, id: unknown) {
+	if (typeof id !== 'string' || !id) return null;
+	const noteId = await resolveNoteId(id);
+	if (noteId === null) return null;
+	const note = await database.getNoteById(noteId);
+	return note && !note.deletedAt && (await canManageNote(note, user.id)) ? note : null;
+}
+
+const day = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+
+/** Threads as text: the passage, then each comment, indented replies. */
+function threadsText(comments: CommentDto[], includeResolved: boolean): string {
+	const roots = comments.filter((c) => !c.parentId && (includeResolved || !c.resolvedAt));
+	if (!roots.length) return includeResolved ? 'No comments.' : 'No open comments.';
+	return roots
+		.map((r) => {
+			const a = r.anchor as { quote?: string; text?: string; heading?: string } | null;
+			const where = [
+				a?.heading && `under "${a.heading}"`,
+				(a?.quote || a?.text) && `on "${(a?.quote || a?.text || '').slice(0, 200)}"`
+			]
+				.filter(Boolean)
+				.join(' ');
+			const line = (c: CommentDto) =>
+				`${c.authorName}${c.byOwner ? ' (owner)' : ''}, ${day(c.createdAt)}${c.noteVersion ? `, v${c.noteVersion}` : ''}: ${c.body}`;
+			const replies = comments
+				.filter((c) => c.parentId === r.id)
+				.map((c) => `    ↳ [${c.id}] ${line(c)}`);
+			return [
+				`[${r.id}] ${r.resolvedAt ? 'RESOLVED ' : ''}${where}`,
+				`  ${line(r)}`,
+				...replies
+			].join('\n');
+		})
+		.join('\n\n');
+}
 
 /** One of the user's own documents, or null. */
 async function ownNote(user: User, id: unknown) {
@@ -193,11 +291,56 @@ export async function callTool(
 				);
 			}
 
+			case 'list_comments': {
+				const note = await managedNote(user, args.id);
+				if (!note) return fail(`No document with id ${String(args.id)} that you manage.`);
+				const state = await getCommentsState(note, { user, viaKey: true });
+				if (!state.enabled) return ok('Comments are off for this document.');
+				return ok(threadsText(state.comments, args.include_resolved === true));
+			}
+
+			case 'reply_to_comment': {
+				const note = await managedNote(user, args.id);
+				if (!note) return fail(`No document with id ${String(args.id)} that you manage.`);
+				const comment = await addComment(
+					note,
+					{ user, viaKey: true },
+					{ body: args.body, parentId: args.comment_id },
+					null
+				);
+				notifyLive(note.publicId, note.content, { t: 'comments' });
+				emitWebhook(note, 'comment.replied', commentData(comment), origin);
+				return ok(`Replied. Reply id ${comment.id}.`);
+			}
+
+			case 'resolve_comment': {
+				const note = await managedNote(user, args.id);
+				if (!note) return fail(`No document with id ${String(args.id)} that you manage.`);
+				const reopen = args.reopen === true;
+				const { row, resolved } = await updateComment(
+					note,
+					{ user, viaKey: true },
+					String(args.comment_id ?? ''),
+					{ resolved: !reopen }
+				);
+				notifyLive(note.publicId, note.content, { t: 'comments' });
+				if (resolved !== undefined) {
+					emitWebhook(
+						note,
+						resolved ? 'comment.resolved' : 'comment.reopened',
+						commentData(row, note),
+						origin
+					);
+				}
+				return ok(reopen ? 'Thread reopened.' : 'Thread resolved.');
+			}
+
 			default:
 				return fail(`Unknown tool: ${name}`);
 		}
 	} catch (e) {
 		if (e instanceof NoteLockedError) return fail(e.message);
+		if (e instanceof CommentError) return fail(e.message);
 		if (e instanceof InvalidFrontmatterError) return fail(e.message);
 		if (e instanceof InvalidAccountError) return fail(e.message);
 		if (e instanceof NoteLimitReachedError) return fail('Note limit reached on this plan.');

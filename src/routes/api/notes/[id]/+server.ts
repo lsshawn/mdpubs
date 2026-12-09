@@ -23,6 +23,7 @@ import { NotFoundError, NoteNotOwnedError, NoteLockedError } from '#lib/server/a
 import { embedTokenOf, readEmbedGrant } from '#lib/server/embed.js';
 import { env } from 'cloudflare:workers';
 import { notifyLive } from '#lib/server/live.js';
+import { emitWebhook } from '#lib/server/webhooks.js';
 
 const noteService = new NoteService();
 
@@ -166,6 +167,15 @@ export async function PUT(event: RequestEvent): Promise<Response> {
 			by: user.username || 'The author',
 			silent
 		});
+		// An autosave is a draft in progress, not a change anyone needs to hear about.
+		if (!silent) {
+			emitWebhook(
+				updatedNote,
+				'note.updated',
+				{ by: user.username || user.email.split('@')[0] },
+				event.url.origin
+			);
+		}
 		return Response.json({
 			...updatedNote,
 			url: await noteUrl(updatedNote, event.url.origin)

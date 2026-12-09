@@ -8,6 +8,7 @@ import { optionalApiAuth, isAuthError } from '#lib/server/api/auth.js';
 import { access, clientIp, fail } from './shared.js';
 import { addComment, getCommentsState } from '#lib/server/api/services/comments.js';
 import { notifyLive } from '#lib/server/live.js';
+import { commentData, emitWebhook } from '#lib/server/webhooks.js';
 
 export async function GET(event: RequestEvent): Promise<Response> {
 	const auth = await optionalApiAuth(event);
@@ -32,6 +33,12 @@ export async function POST(event: RequestEvent): Promise<Response> {
 		}
 		const comment = await addComment(note, viewer, input, clientIp(event.request));
 		notifyLive(event.params.id!, note.content, { t: 'comments' });
+		emitWebhook(
+			note,
+			comment.parentId ? 'comment.replied' : 'comment.created',
+			commentData({ ...comment, viewerId: viewer.embed?.id ?? null }),
+			event.url.origin
+		);
 		return Response.json(comment, { status: 201 });
 	} catch (error) {
 		return fail(error);
