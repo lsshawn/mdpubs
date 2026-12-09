@@ -510,13 +510,15 @@
 
 	<footer>
 		<p>
-			&copy; {new Date().getFullYear()} MdPubs, built by
+			&copy; {new Date().getFullYear()} Cupbots OÜ. MdPubs is built by
 			<a href="https://x.com/me_sshawn" target="_blank">Shawn</a>.
 		</p>
 		<p>
 			<a href={resolve('/(public)/templates')}>Contract templates</a> ·
 			<a href={resolve('/(public)/alternatives')}>Alternatives</a> ·
-			<a href={resolve('/(public)/guides')}>Guides</a>
+			<a href={resolve('/(public)/guides')}>Guides</a> ·
+			<a href={resolve('/(public)/privacy')}>Privacy</a> ·
+			<a href={resolve('/(public)/terms')}>Terms</a>
 		</p>
 		<FeedbackWidget
 			bind:message={feedbackMessage}

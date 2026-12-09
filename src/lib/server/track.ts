@@ -8,7 +8,7 @@
  * or make Stripe retry a webhook. No email or name goes to Umami, only the
  * event and a few non-personal fields.
  */
-import { dev } from '$app/environment';
+import { dev } from '$app/env';
 import { waitUntil } from 'cloudflare:workers';
 
 const UMAMI_URL = 'https://umami.sshawn.com/api/send';

@@ -1,4 +1,5 @@
 import { allArticles, type Section } from '#lib/server/articles.js';
+import { legalPage } from '#lib/server/legal.js';
 import { allTemplates, SITE } from '#lib/server/pseo.js';
 import type { RequestHandler } from './$types';
 
@@ -14,6 +15,8 @@ export const GET: RequestHandler = () => {
 		// The MCP connect page. Same URL as the MCP transport: a crawler asking for
 		// HTML gets the page (see routes/mcp/+page.server.ts).
 		{ loc: `${SITE}/mcp`, lastmod: '' },
+		{ loc: `${SITE}/privacy`, lastmod: legalPage('privacy').updated },
+		{ loc: `${SITE}/terms`, lastmod: legalPage('terms').updated },
 		{ loc: `${SITE}/templates`, lastmod: latest },
 		...allTemplates().map((t) => ({ loc: `${SITE}/templates/${t.slug}`, lastmod: t.updated })),
 		...(['alternatives', 'guides'] as Section[]).flatMap((section) => {
