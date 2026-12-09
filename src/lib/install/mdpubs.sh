@@ -19,6 +19,14 @@ ORIGIN="${MDPUBS_ORIGIN:-__ORIGIN__}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/mdpubs"
 AUTH="$CONFIG_DIR/auth-header"
 PENDING="$CONFIG_DIR/pending-login"
+CMD="${1:-}"
+
+# Which AI agent is running this. Sent with each call so mdpubs can see which
+# agents its customers use; nothing else about the machine is sent.
+if [ -n "${CLAUDECODE:-}" ]; then AGENT=claude-code
+elif [ -n "${GEMINI_CLI:-}" ]; then AGENT=gemini
+elif env | grep -q '^CODEX_'; then AGENT=codex
+else AGENT=shell; fi
 
 die() { echo "mdpubs: $*" >&2; exit 1; }
 
@@ -104,7 +112,8 @@ require_auth() {
 
 # Print the body; exit non-zero with the server's error on a non-2xx reply.
 request() {
-	body=$(curl -sS -w '\n%{http_code}' -H @"$AUTH" "$@") || die "could not reach $ORIGIN"
+	body=$(curl -sS -w '\n%{http_code}' -H @"$AUTH" -H "X-Mdpubs-Agent: $AGENT" -H "X-Mdpubs-Cmd: $CMD" "$@") ||
+		die "could not reach $ORIGIN"
 	code=$(printf '%s\n' "$body" | tail -n 1)
 	body=$(printf '%s\n' "$body" | sed '$d')
 	case "$code" in
@@ -206,7 +215,7 @@ cmd_resolve() {
 cmd_update() {
 	self=$(command -v mdpubs 2>/dev/null || echo "$HOME/.local/bin/mdpubs")
 	tmp="$self.new"
-	curl -fsSL "$ORIGIN/install/cli" -o "$tmp" || die "could not reach $ORIGIN"
+	curl -fsSL "$ORIGIN/install/cli?agent=$AGENT&kind=update" -o "$tmp" || die "could not reach $ORIGIN"
 	chmod +x "$tmp" && mv "$tmp" "$self"
 	for home in "$HOME/.claude" "$HOME/.codex" "$HOME/.agents"; do
 		[ -f "$home/skills/mdpubs/SKILL.md" ] || continue

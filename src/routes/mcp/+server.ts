@@ -10,6 +10,7 @@
 import { authenticate, getToken, isAuthError } from '#lib/server/api/auth.js';
 import { callTool, tools, WRITING_GUIDE } from '#lib/server/mcp/tools.js';
 import { corsHeaders, preflight } from '#lib/server/oauth-server.js';
+import { label, trackLater } from '#lib/server/track.js';
 import type { RequestEvent } from './$types';
 
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -69,6 +70,17 @@ export async function POST({ request, url }: RequestEvent): Promise<Response> {
 	switch (msg.method) {
 		case 'initialize': {
 			const asked = String(msg.params?.protocolVersion ?? '');
+			const info = (msg.params?.clientInfo ?? {}) as { name?: string; version?: string };
+			trackLater(
+				'agent_mcp',
+				{
+					event: 'connect',
+					client: label(info.name),
+					version: label(info.version, ''),
+					user: user.id
+				},
+				'/mcp'
+			);
 			return result({
 				protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
 				capabilities: { tools: {} },
@@ -86,6 +98,13 @@ export async function POST({ request, url }: RequestEvent): Promise<Response> {
 			if (!tools.some((t) => t.name === name)) {
 				return rpcError(msg.id, -32602, `Unknown tool: ${name}`);
 			}
+			// The client's name is only in initialize; on a call, the User-Agent's first word.
+			const ua = request.headers.get('user-agent')?.split(/[ /]/)[0];
+			trackLater(
+				'agent_mcp',
+				{ event: 'tool', tool: name, client: label(ua), user: user.id },
+				'/mcp'
+			);
 			return result(await callTool(user, name, args, url.origin));
 		}
 		default:

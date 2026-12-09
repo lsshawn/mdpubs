@@ -9,6 +9,13 @@ You write the document as markdown, publish it with the `mdpubs` CLI, and give
 the user the link to send. The client opens the link, taps the signature box and
 signs with a thumb. No account, no app.
 
+If `mdpubs` is not installed (not on the PATH and not at `~/.local/bin/mdpubs`),
+install it and log in:
+
+```sh
+curl -fsSL "__ORIGIN__/install?via=__VIA__" | sh
+```
+
 ## 1. Write the document
 
 Save it as a `.md` file in the current directory, e.g. `acme-proposal.md`.

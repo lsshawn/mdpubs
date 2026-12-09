@@ -24,6 +24,7 @@ import { UserService } from './services/user';
 import { InvalidAPIKeyError } from './db';
 import { TOKEN_PREFIX, isPaid, resolveToken } from '#lib/server/tokens.js';
 import { canManageOrg } from '#lib/server/org.js';
+import { label, trackLater } from '#lib/server/track.js';
 
 const userService = new UserService();
 
@@ -233,9 +234,12 @@ async function withinScope(
 export async function requireApiAuth(event: RequestEvent): Promise<ApiAuth | Response> {
 	const token = getToken(event.request);
 	if (token) {
-		return withinScope(
+		return noteCliAgent(
 			event,
-			await authenticate(token, event.request.method, { allowOrgScope: true })
+			await withinScope(
+				event,
+				await authenticate(token, event.request.method, { allowOrgScope: true })
+			)
 		);
 	}
 
@@ -260,9 +264,12 @@ export async function requireApiAuth(event: RequestEvent): Promise<ApiAuth | Res
 export async function optionalApiAuth(event: RequestEvent): Promise<ApiAuth | Response> {
 	const token = getToken(event.request);
 	if (token) {
-		return withinScope(
+		return noteCliAgent(
 			event,
-			await authenticate(token, event.request.method, { allowOrgScope: true })
+			await withinScope(
+				event,
+				await authenticate(token, event.request.method, { allowOrgScope: true })
+			)
 		);
 	}
 
@@ -270,6 +277,27 @@ export async function optionalApiAuth(event: RequestEvent): Promise<ApiAuth | Re
 	if (user) return { user, isAdmin: false, isReadOnly: false, usedApiKey: false };
 
 	return { user: null, isAdmin: false, isReadOnly: false, usedApiKey: false };
+}
+
+/**
+ * The customer CLI (src/lib/install/mdpubs.sh) says which agent runs it and
+ * which command, in X-Mdpubs-Agent and X-Mdpubs-Cmd. Count each call in Umami
+ * so we can see Claude Code vs Codex vs Gemini use.
+ */
+function noteCliAgent(event: RequestEvent, auth: ApiAuth | Response): ApiAuth | Response {
+	const agent = event.request.headers.get('x-mdpubs-agent');
+	if (agent && !(auth instanceof Response)) {
+		trackLater(
+			'agent_cli',
+			{
+				agent: label(agent),
+				cmd: label(event.request.headers.get('x-mdpubs-cmd'), event.request.method.toLowerCase()),
+				user: auth.user?.id ?? ''
+			},
+			'/cli'
+		);
+	}
+	return auth;
 }
 
 /** Type guard: did the resolver hand back an error Response? */

@@ -9,12 +9,19 @@
 set -eu
 
 ORIGIN="__ORIGIN__"
+VIA="__VIA__"
+
+# Which AI agent is running this, so mdpubs can count installs per agent.
+if [ -n "${CLAUDECODE:-}" ]; then AGENT=claude-code
+elif [ -n "${GEMINI_CLI:-}" ]; then AGENT=gemini
+elif env | grep -q '^CODEX_'; then AGENT=codex
+else AGENT=shell; fi
 BIN_DIR="${MDPUBS_BIN_DIR:-$HOME/.local/bin}"
 
 command -v curl >/dev/null 2>&1 || { echo "mdpubs: curl is required." >&2; exit 1; }
 
 mkdir -p "$BIN_DIR"
-curl -fsSL "$ORIGIN/install/cli" -o "$BIN_DIR/mdpubs"
+curl -fsSL "$ORIGIN/install/cli?agent=$AGENT&via=$VIA" -o "$BIN_DIR/mdpubs"
 chmod +x "$BIN_DIR/mdpubs"
 echo "Installed the mdpubs CLI to $BIN_DIR/mdpubs"
 

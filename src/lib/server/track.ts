@@ -8,10 +8,42 @@
  * or make Stripe retry a webhook. No email or name goes to Umami, only the
  * event and a few non-personal fields.
  */
+import { dev } from '$app/environment';
+import { waitUntil } from 'cloudflare:workers';
+
 const UMAMI_URL = 'https://umami.sshawn.com/api/send';
 const WEBSITE_ID = 'fee1e720-a196-4aa2-ace1-eebbde93bea8';
 
-export type ServerEvent = 'signup' | 'subscribed' | 'churned';
+// agent_*: which AI agent installs and drives mdpubs (Claude Code, Codex,
+// Gemini...). See trackAgent below.
+export type ServerEvent =
+	| 'signup'
+	| 'subscribed'
+	| 'churned'
+	| 'agent_install'
+	| 'agent_mcp'
+	| 'agent_cli';
+
+/** A short, safe label for an agent or client name: "Claude Code" -> "claude-code". */
+export function label(v: string | null | undefined, fallback = 'unknown'): string {
+	const s = (v ?? '')
+		.toLowerCase()
+		.replace(/[^a-z0-9._-]+/g, '-')
+		.replace(/^-+|-+$/g, '')
+		.slice(0, 40);
+	return s || fallback;
+}
+
+/** Send after the response, so tracking never slows a request. */
+export function trackLater(
+	name: ServerEvent,
+	data: Record<string, string | number | boolean> = {},
+	path = '/'
+): void {
+	// Dev servers and e2e runs would fill Umami with test traffic.
+	if (dev) return;
+	waitUntil(trackServer(name, data, path));
+}
 
 export async function trackServer(
 	name: ServerEvent,

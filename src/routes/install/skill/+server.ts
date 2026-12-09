@@ -3,4 +3,5 @@ import skill from '#lib/install/SKILL.md?raw';
 import { serveInstallFile } from '../serve';
 import type { RequestEvent } from './$types';
 
-export const GET = ({ url }: RequestEvent) => serveInstallFile(skill, url.origin, 'text/markdown');
+export const GET = ({ url }: RequestEvent) =>
+	serveInstallFile(skill, url.origin, 'text/markdown', url.searchParams.get('via') ?? 'direct');
