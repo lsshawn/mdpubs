@@ -52,6 +52,8 @@
 		 */
 		draftKey?: string;
 		focus?: boolean;
+		/** Names that can be @mentioned. */
+		people?: string[];
 		onsubmit: (input: {
 			body: string;
 			name?: string;
@@ -67,6 +69,7 @@
 		placeholder = 'Add a comment',
 		focus = true,
 		draftKey,
+		people = [],
 		onsubmit,
 		oncancel
 	}: Props = $props();
@@ -98,6 +101,61 @@
 	let website = $state('');
 	let sending = $state(false);
 	let error = $state('');
+
+	// @mentions: typing "@" and a few letters offers the matching people.
+	let area = $state<HTMLTextAreaElement | null>(null);
+	let caret = $state(0);
+	let pick = $state(0);
+	/** The caret where the list was closed with Escape; it stays closed there. */
+	let dismissed = $state(-1);
+	const mentionQuery = $derived.by(() => {
+		if (!people.length || caret === dismissed) return null;
+		const m = /(?:^|\s)@([^\s@]{0,30}(?: [^\s@]{0,30})?)$/.exec(body.slice(0, caret));
+		return m ? m[1] : null;
+	});
+	const matches = $derived.by(() => {
+		if (mentionQuery === null) return [];
+		const q = mentionQuery.toLowerCase();
+		return people
+			.filter((n) => {
+				const l = n.toLowerCase();
+				return l.startsWith(q) || l.includes(` ${q}`);
+			})
+			.slice(0, 5);
+	});
+	function trackCaret() {
+		if (area) caret = area.selectionStart ?? body.length;
+	}
+	function mention(name: string) {
+		if (mentionQuery === null || !area) return;
+		const start = caret - mentionQuery.length - 1;
+		const insert = `@${name} `;
+		body = body.slice(0, start) + insert + body.slice(caret);
+		keepDraft(body);
+		const at = start + insert.length;
+		caret = at;
+		pick = 0;
+		const node = area;
+		requestAnimationFrame(() => {
+			node.focus();
+			node.setSelectionRange(at, at);
+		});
+	}
+	function onAreaKeydown(e: KeyboardEvent) {
+		if (!matches.length) return;
+		if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			e.preventDefault();
+			const step = e.key === 'ArrowDown' ? 1 : -1;
+			pick = (pick + step + matches.length) % matches.length;
+		} else if ((e.key === 'Enter' && !e.metaKey && !e.ctrlKey) || e.key === 'Tab') {
+			e.preventDefault();
+			e.stopPropagation();
+			mention(matches[Math.min(pick, matches.length - 1)]);
+		} else if (e.key === 'Escape') {
+			e.stopPropagation();
+			dismissed = caret;
+		}
+	}
 
 	const guest = $derived(viewerName === null);
 	const ready = $derived(
@@ -160,6 +218,7 @@
 				autocomplete="email"
 				bind:value={mail}
 			/>
+			<p class="mc-hint">Enter your email to get notified when someone replies to your comment.</p>
 		{/if}
 	{/if}
 	<!-- Bots fill this in; people never see it. -->
@@ -177,10 +236,34 @@
 		maxlength="4000"
 		{placeholder}
 		bind:value={body}
-		oninput={() => keepDraft(body)}
+		bind:this={area}
+		oninput={() => {
+			keepDraft(body);
+			trackCaret();
+			pick = 0;
+		}}
+		onkeyup={trackCaret}
+		onclick={trackCaret}
+		onkeydown={onAreaKeydown}
 		{@attach (node) => {
 			if (!guest || name) autofocus(node);
 		}}></textarea>
+	{#if matches.length}
+		<ul class="mc-mentions" role="listbox" aria-label="Mention someone">
+			{#each matches as name, i (name)}
+				<li role="option" aria-selected={i === pick}>
+					<button
+						type="button"
+						class:mc-picked={i === pick}
+						onmousedown={(e) => {
+							e.preventDefault();
+							mention(name);
+						}}>@{name}</button
+					>
+				</li>
+			{/each}
+		</ul>
+	{/if}
 	{#if error}
 		<p class="mc-error">{error}</p>
 	{/if}
@@ -293,6 +376,31 @@
 	.mc-send:disabled {
 		opacity: 0.35;
 		cursor: default;
+	}
+	.mc-mentions {
+		display: flex;
+		flex-direction: column;
+		margin-top: -0.25rem;
+		padding: 0.25rem;
+		border: 1px solid color-mix(in oklch, var(--color-base-content) 12%, transparent);
+		border-radius: 0.5rem;
+		font-size: 0.8125rem;
+	}
+	.mc-mentions button {
+		width: 100%;
+		padding: 0.2rem 0.4rem;
+		border-radius: 0.375rem;
+		text-align: left;
+		cursor: pointer;
+	}
+	.mc-mentions button.mc-picked,
+	.mc-mentions button:hover {
+		background: color-mix(in oklch, var(--color-base-content) 8%, transparent);
+	}
+	.mc-hint {
+		margin-top: -0.25rem;
+		font-size: 0.6875rem;
+		color: color-mix(in oklch, var(--color-base-content) 45%, transparent);
 	}
 	.mc-error {
 		font-size: 0.75rem;

@@ -35,6 +35,7 @@
 	} from './comment-dom.js';
 	import { bracket, line, marker, type BracketStroke } from './bracket.js';
 	import CommentComposer, { commenterKey } from './CommentComposer.svelte';
+	import { splitMentions } from '#lib/helpers/mentions.js';
 
 	type Props = {
 		article: HTMLElement | null;
@@ -102,6 +103,8 @@
 	// The page keys this component by note, so `initial` is this note's for good.
 	const config = untrack(() => initial);
 	let comments = $state<CommentDto[]>(untrack(() => initial.comments));
+	/** Who can be @mentioned. */
+	let mentionNames = $state<string[]>(untrack(() => initial.people ?? []));
 	let index = $state.raw<DomIndex | null>(null);
 	let layoutTick = $state(0);
 	let showResolved = $state(false);
@@ -751,6 +754,7 @@
 		try {
 			const s: CommentsState = await api('', 'GET');
 			comments = s.comments;
+			mentionNames = s.people ?? mentionNames;
 		} catch {
 			// The next change, or a reload, will catch up.
 		}
@@ -880,10 +884,20 @@
 				// Storage blocked: comments stay on.
 			}
 			refreshAnchors(at);
+			// From a comment email: #comment-<id> opens that comment's thread.
+			const linked = /^#comment-([\w-]+)$/.exec(location.hash)?.[1];
+			const target = linked ? comments.find((c) => c.id === linked) : null;
+			if (target) {
+				visible = true;
+				requestAnimationFrame(() => showThread(target.parentId ?? target.id, target.id));
+			}
 			// A returning guest: ask again with their key so their own comments are marked.
 			if (!config.viewer && commenterKey() && comments.length) {
 				api('', 'GET')
-					.then((s: CommentsState) => (comments = s.comments))
+					.then((s: CommentsState) => {
+						comments = s.comments;
+						mentionNames = s.people ?? mentionNames;
+					})
 					.catch(() => {});
 			}
 
@@ -1037,7 +1051,9 @@
 					class:mc-clamp={wordy && !(roomy && expandedBody[c.id])}
 					class:mc-roomy={roomy}
 				>
-					{c.body}
+					{#each splitMentions(c.body, mentionNames) as part, i (i)}{#if part.mention}<span
+								class="mc-at">{part.text}</span
+							>{:else}{part.text}{/if}{/each}
 				</p>
 				{#if wordy}
 					<!-- In the margin "Read more" opens the thread on this comment, in full.
@@ -1160,6 +1176,7 @@
 		<div class="mc-reply">
 			<CommentComposer
 				{viewerName}
+				people={mentionNames}
 				email={config.email}
 				placeholder="Reply"
 				draftKey="{noteId}:{p.root.id}"
@@ -1302,6 +1319,7 @@
 								     does not, or the selection (and Ctrl+C) would be lost. -->
 								<CommentComposer
 									{viewerName}
+									people={mentionNames}
 									email={config.email}
 									focus={draft.start === undefined}
 									draftKey="{noteId}:new"
@@ -1351,6 +1369,7 @@
 					{#if config.canComment && !replyTo}
 						<CommentComposer
 							{viewerName}
+							people={mentionNames}
 							email={config.email}
 							focus={!sheetThreads.length}
 							draftKey="{noteId}:new"
@@ -1406,6 +1425,7 @@
 				{#if config.canComment && !drawer.root.resolvedAt}
 					<CommentComposer
 						{viewerName}
+						people={mentionNames}
 						email={config.email}
 						placeholder="Reply"
 						focus={false}
@@ -2354,5 +2374,8 @@
 	}
 	.mc-toggle-btn:hover {
 		color: var(--mc-ink);
+	}
+	.mc-at {
+		color: #3c82f7;
 	}
 </style>

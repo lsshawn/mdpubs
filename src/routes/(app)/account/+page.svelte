@@ -9,7 +9,7 @@
 	let apiKey: string | null = $state(null);
 	let readOnlyApiKey: string | null = $state(null);
 
-	let { data } = $props();
+	let { data, form } = $props();
 
 	let username = $state(data.user.username ?? '');
 	let updatingUsername = $state(false);
@@ -178,6 +178,23 @@
 			</p>
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 			<a href="/orgs" class="btn btn-outline">Manage accounts</a>
+		</div>
+
+		<div class="mb-10">
+			<h3 class="text-xl font-bold text-base-content">Comment emails</h3>
+			<p class="py-2 text-base-content/70">
+				For comments on your documents and threads you write in. Replies come as one email once a
+				thread goes quiet.
+			</p>
+			<form method="POST" action="?/notify" use:enhance class="flex flex-wrap items-center gap-2">
+				<select name="level" class="select select-sm w-auto" value={data.notify.level}>
+					{#each data.notify.levels as l (l.value)}
+						<option value={l.value}>{l.label}</option>
+					{/each}
+				</select>
+				<button class="btn btn-sm">Save</button>
+				{#if form?.notifySaved}<span class="text-sm text-success">Saved</span>{/if}
+			</form>
 		</div>
 
 		<div class="mb-10">

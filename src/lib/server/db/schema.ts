@@ -447,6 +447,86 @@ export const noteCommentEdit = sqliteTable(
 );
 
 /**
+ * Comment emails (src/lib/server/notify.ts). Keyed by email address, so a guest
+ * and a signed-in user are handled the same way.
+ *
+ * One row per address that has ever been sent a comment email. `token` is the
+ * secret in every email's "manage" and "unsubscribe" links: whoever holds it may
+ * change this address's settings, no login needed.
+ */
+export const notifyPref = sqliteTable('notify_prefs', {
+	email: text('email').primaryKey(),
+	// 'all' | 'daily' | 'mentions' | 'off'
+	level: text('level').notNull().default('all'),
+	token: text('token')
+		.notNull()
+		.unique()
+		.$defaultFn(() => nanoid(32)),
+	updatedAt: integer('updated_at', { mode: 'timestamp' })
+		.notNull()
+		.$defaultFn(() => new Date())
+});
+
+/**
+ * Who follows a comment thread. You follow a thread you write in or are
+ * @mentioned in; the note's owner follows every thread on their notes.
+ * `mutedAt` set: this address asked to stop emails for this thread.
+ */
+export const commentFollow = sqliteTable(
+	'comment_follows',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => nanoid()),
+		noteId: integer('note_id')
+			.notNull()
+			.references(() => note.id, { onDelete: 'cascade' }),
+		// The thread's first comment.
+		threadId: text('thread_id').notNull(),
+		email: text('email').notNull(),
+		mutedAt: integer('muted_at', { mode: 'timestamp' }),
+		createdAt: integer('created_at', { mode: 'timestamp' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(t) => ({
+		threadEmailIdx: uniqueIndex('idx_comment_follows_thread_email').on(t.threadId, t.email)
+	})
+);
+
+/**
+ * Comment emails waiting to go out, and a record of those sent. A cron sends
+ * rows whose `sendAfter` has passed, one email per (address, note). `sentAt` is
+ * set when a row is claimed for sending; `skipped` marks rows dropped by a
+ * setting, a deleted comment or too many failures.
+ */
+export const notifyOutbox = sqliteTable(
+	'notify_outbox',
+	{
+		id: Id,
+		email: text('email').notNull(),
+		noteId: integer('note_id')
+			.notNull()
+			.references(() => note.id, { onDelete: 'cascade' }),
+		threadId: text('thread_id').notNull(),
+		commentId: text('comment_id').notNull(),
+		// 'mention' | 'reply'
+		kind: text('kind').notNull(),
+		sendAfter: integer('send_after', { mode: 'timestamp' }).notNull(),
+		sentAt: integer('sent_at', { mode: 'timestamp' }),
+		skipped: integer('skipped', { mode: 'boolean' }).notNull().default(false),
+		attempts: integer('attempts').notNull().default(0),
+		createdAt: integer('created_at', { mode: 'timestamp' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(t) => ({
+		dueIdx: index('idx_notify_outbox_due').on(t.sentAt, t.sendAfter),
+		emailIdx: index('idx_notify_outbox_email').on(t.email, t.sentAt)
+	})
+);
+
+/**
  * Access tokens issued to AI tools: the `mdpubs` CLI (installed by /install and
  * logged in with the device flow) and MCP connectors (Claude, ChatGPT) that went
  * through /oauth/authorize. One row per tool, so each can be revoked on its own
@@ -604,3 +684,6 @@ export type NoteComment = typeof noteComment.$inferSelect;
 export type NewNoteComment = typeof noteComment.$inferInsert;
 export type ApiToken = typeof apiToken.$inferSelect;
 export type OAuthClient = typeof oauthClient.$inferSelect;
+export type NotifyPref = typeof notifyPref.$inferSelect;
+export type CommentFollow = typeof commentFollow.$inferSelect;
+export type NotifyOutbox = typeof notifyOutbox.$inferSelect;

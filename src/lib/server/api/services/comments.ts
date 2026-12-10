@@ -24,6 +24,7 @@ import {
 import { canManageNote } from '#lib/server/org.js';
 import { sha256Hex } from '#lib/server/tokens.js';
 import { cleanAnchor, type CommentAnchor } from '#lib/helpers/comment-anchor.js';
+import { later, mentionable, queueCommentNotifications } from '#lib/server/notify.js';
 
 export type CommentsConfig = {
 	enabled: boolean;
@@ -63,6 +64,8 @@ export type CommentsState = CommentsConfig & {
 	/** The signed-in viewer, when there is one. */
 	viewer: { name: string; picture: string | null } | null;
 	comments: CommentDto[];
+	/** Names that can be @mentioned: the owner and commenters who left an email. */
+	people: string[];
 };
 
 export class CommentError extends Error {
@@ -150,7 +153,14 @@ async function effectiveConfig(note: Note, viewer: Viewer): Promise<CommentsConf
 export async function getCommentsState(note: Note, viewer: Viewer): Promise<CommentsState> {
 	const config = await effectiveConfig(note, viewer);
 	if (!config.enabled) {
-		return { ...config, canComment: false, canModerate: false, viewer: null, comments: [] };
+		return {
+			...config,
+			canComment: false,
+			canModerate: false,
+			viewer: null,
+			comments: [],
+			people: []
+		};
 	}
 	const canModerate = await moderates(note, viewer);
 	const keyHash = viewer.key ? sha256Hex(viewer.key) : null;
@@ -190,7 +200,8 @@ export async function getCommentsState(note: Note, viewer: Viewer): Promise<Comm
 			: viewer.embed
 				? { name: viewer.embed.name, picture: null }
 				: null,
-		comments
+		comments,
+		people: (await mentionable(note)).map((p) => p.name)
 	};
 }
 
@@ -346,6 +357,7 @@ export async function addComment(
 			noteVersion: note.version ?? 1
 		})
 		.returning();
+	later(queueCommentNotifications(note, row), 'Comment notifications');
 
 	const canModerate = await moderates(note, viewer);
 	return toDto(row, viewer.user?.picture ?? null, note, viewer.user, authorKeyHash, canModerate);

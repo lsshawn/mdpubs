@@ -49,6 +49,9 @@
 	"observability": {
 		"enabled": true
 	},
+	// Sends comment emails that are due (src/lib/server/notify.ts). The handler
+	// is added to the built worker by scripts/add-cron.mjs, run by `pnpm build`.
+	"triggers": { "crons": ["*/5 * * * *"] },
 	// Public runtime config, read via $env/dynamic/public in src/lib/config.ts.
 	// These are PUBLIC by definition (they ship to the client), so they live here
 	// in plaintext rather than as secrets. Update here to change them in prod.

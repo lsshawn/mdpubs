@@ -16,17 +16,32 @@ export async function sendEmail(
 	body: string,
 	isHtml = false
 ): Promise<boolean> {
+	return sendMail({ to, subject, ...(isHtml ? { html: body } : { text: body }) });
+}
+
+export type MailInput = {
+	to: string;
+	subject: string;
+	text?: string;
+	html?: string;
+	/** Display name beside the address. The address itself is always ours. */
+	fromName?: string;
+	headers?: Record<string, string>;
+};
+
+/** sendEmail with a display name, both bodies and extra headers. */
+export async function sendMail(m: MailInput): Promise<boolean> {
 	const email = env.EMAIL;
 	if (!email) {
 		throw new Error('EMAIL binding is not configured (wrangler.jsonc send_email)');
 	}
-
 	await email.send({
-		from: { email: serverConfig.email.from, name: serverConfig.email.fromName },
-		to,
-		subject,
-		...(isHtml ? { html: body } : { text: body })
+		from: { email: serverConfig.email.from, name: m.fromName || serverConfig.email.fromName },
+		to: m.to,
+		subject: m.subject,
+		...(m.text ? { text: m.text } : {}),
+		...(m.html ? { html: m.html } : {}),
+		...(m.headers ? { headers: m.headers } : {})
 	});
-
 	return true;
 }
