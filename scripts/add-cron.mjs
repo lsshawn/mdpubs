@@ -1,4 +1,4 @@
-// Adds a cron handler to the built Worker. Runs after `vite build`.
+// Adds a cron handler (and a one-click-unsubscribe fix) to the built Worker. Runs after `vite build`.
 //
 // adapter-cloudflare's _worker.js exports only `fetch`. This turns its default
 // export into `app` and exports `{ fetch, scheduled }`. The cron calls back into
@@ -17,13 +17,24 @@ if (src.split(marker).length !== 2) {
 
 const tail = `
 export default {
-	fetch: app.fetch,
+	// Mail apps POST one-click unsubscribes (RFC 8058) as a form with no Origin,
+	// which SvelteKit's CSRF check refuses before any hook runs. The body is
+	// unused, so drop the form content type for that one path.
+	fetch(req, env, ctx) {
+		if (req.method === 'POST' && new URL(req.url).pathname === '/api/notifications/unsubscribe') {
+			const headers = new Headers(req.headers);
+			headers.set('content-type', 'application/octet-stream');
+			req = new Request(req.url, { method: 'POST', headers });
+		}
+		return app.fetch(req, env, ctx);
+	},
 	async scheduled(_controller, env, ctx) {
 		const token = crypto.randomUUID();
 		globalThis.__mdpubsCronToken = token;
 		const req = new Request('https://' + (env.PUBLIC_DOMAIN || 'mdpubs.com') + '/api/internal/notify', {
 			method: 'POST',
-			headers: { 'x-cron-token': token }
+			// JSON, not a form: SvelteKit's CSRF check refuses a form POST with no Origin.
+			headers: { 'x-cron-token': token, 'content-type': 'application/json' }
 		});
 		ctx.waitUntil(
 			Promise.resolve(app.fetch(req, env, ctx)).then(async (res) => {
