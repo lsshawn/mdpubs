@@ -108,3 +108,28 @@ test('embed heights are clamped numbers', () => {
 	assert.equal(embedHeight({ mdpubsEmbedHeight: 'x' }), null);
 	assert.equal(embedHeight(null), null);
 });
+
+test('SVG charts keep text, defs, markers, gradients and images', () => {
+	const chart =
+		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">' +
+		'<defs><marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#333"></path></marker>' +
+		'<linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4f46e5"></stop><stop offset="100%" stop-color="#a5b4fc"></stop></linearGradient></defs>' +
+		'<rect x="10" y="40" width="40" height="120" fill="url(#g1)"></rect>' +
+		'<line x1="0" y1="180" x2="380" y2="180" stroke="#333" marker-end="url(#arrow)"></line>' +
+		'<text x="30" y="195" text-anchor="middle" font-size="12">Q1 <tspan font-weight="bold">$40k</tspan></text>' +
+		'<image href="https://example.com/logo.png" x="300" y="10" width="80" height="40"></image>' +
+		'<use href="#arrow"></use></svg>';
+	assert.equal(clean(chart), chart);
+});
+
+test('SVG refs stay inside the document', () => {
+	const out = clean(
+		'<svg><rect fill="url(https://evil.test/x.svg#a)"></rect><path marker-end="url(#ok)"></path>' +
+			'<use href="https://evil.test/x.svg#a"></use><use xlink:href="javascript:alert(1)"></use>' +
+			'<image href="javascript:alert(1)"></image><image href="data:image/svg+xml;base64,AA"></image>' +
+			'<animate attributeName="href" to="javascript:alert(1)"></animate><set to="x"></set>' +
+			'<foreignObject><div>x</div></foreignObject><style>*{}</style><script>alert(1)</script></svg>'
+	);
+	assert.doesNotMatch(out, /evil|javascript|svg\+xml|animate|<set|foreignObject|<style|<script/i);
+	assert.match(out, /marker-end="url\(#ok\)"/);
+});
