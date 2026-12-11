@@ -1,4 +1,5 @@
 import { dev } from '$app/env';
+import { getRequestEvent } from '$app/server';
 import { drizzle } from 'drizzle-orm/libsql';
 import { createClient } from '@libsql/client';
 import * as schema from './schema';
@@ -21,17 +22,39 @@ import {
 type DB = ReturnType<typeof drizzle<typeof schema>>;
 type FeedbackDB = ReturnType<typeof drizzle<typeof feedbackSchema>>;
 
+// One client PER REQUEST, not one per isolate. A Worker must not share I/O
+// between requests: @libsql/client queues queries through a shared limiter, so a
+// query from one request could wait on a promise or fetch owned by another (or by
+// one already cancelled) and never settle. That hung random page loads for
+// 25s+ (524s on custom domains) while CPU stayed near zero. A libsql HTTP client
+// holds no connection, so making one per request is cheap.
+const perRequest = new WeakMap<object, DB>();
 let _db: DB | undefined;
 let _feedbackDb: FeedbackDB | undefined;
 
-function getDb(): DB {
-	if (!_db) {
-		if (!DATABASE_URL) throw new Error('DATABASE_URL is not set');
-		if (!dev && !DATABASE_AUTH_TOKEN) throw new Error('DATABASE_AUTH_TOKEN is not set');
+function makeDb(): DB {
+	if (!DATABASE_URL) throw new Error('DATABASE_URL is not set');
+	if (!dev && !DATABASE_AUTH_TOKEN) throw new Error('DATABASE_AUTH_TOKEN is not set');
+	return drizzle(createClient({ url: DATABASE_URL, authToken: DATABASE_AUTH_TOKEN }), { schema });
+}
 
-		_db = drizzle(createClient({ url: DATABASE_URL, authToken: DATABASE_AUTH_TOKEN }), { schema });
+function currentEvent(): object | null {
+	try {
+		return getRequestEvent();
+	} catch {
+		return null;
 	}
-	return _db;
+}
+
+function getDb(): DB {
+	const event = currentEvent();
+	if (!event) return (_db ??= makeDb());
+	let client = perRequest.get(event);
+	if (!client) {
+		client = makeDb();
+		perRequest.set(event, client);
+	}
+	return client;
 }
 
 function getFeedbackDb(): FeedbackDB {
