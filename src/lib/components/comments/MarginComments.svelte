@@ -104,7 +104,7 @@
 	const config = untrack(() => initial);
 	let comments = $state<CommentDto[]>(untrack(() => initial.comments));
 	/** Who can be @mentioned. */
-	let mentionNames = $state<string[]>(untrack(() => initial.people ?? []));
+	let mentionNames = $state<CommentsState['people']>(untrack(() => initial.people ?? []));
 	let index = $state.raw<DomIndex | null>(null);
 	let layoutTick = $state(0);
 	let showResolved = $state(false);
@@ -1051,7 +1051,7 @@
 					class:mc-clamp={wordy && !(roomy && expandedBody[c.id])}
 					class:mc-roomy={roomy}
 				>
-					{#each splitMentions(c.body, mentionNames) as part, i (i)}{#if part.mention}<span
+					{#each splitMentions( c.body, mentionNames.map((p) => p.name) ) as part, i (i)}{#if part.mention}<span
 								class="mc-at">{part.text}</span
 							>{:else}{part.text}{/if}{/each}
 				</p>

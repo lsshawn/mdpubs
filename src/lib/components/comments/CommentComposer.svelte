@@ -52,8 +52,8 @@
 		 */
 		draftKey?: string;
 		focus?: boolean;
-		/** Names that can be @mentioned. */
-		people?: string[];
+		/** Who can be @mentioned. `emailed`: they'll get an email about it. */
+		people?: { name: string; emailed: boolean }[];
 		onsubmit: (input: {
 			body: string;
 			name?: string;
@@ -117,8 +117,8 @@
 		if (mentionQuery === null) return [];
 		const q = mentionQuery.toLowerCase();
 		return people
-			.filter((n) => {
-				const l = n.toLowerCase();
+			.filter((p) => {
+				const l = p.name.toLowerCase();
 				return l.startsWith(q) || l.includes(` ${q}`);
 			})
 			.slice(0, 5);
@@ -150,7 +150,7 @@
 		} else if ((e.key === 'Enter' && !e.metaKey && !e.ctrlKey) || e.key === 'Tab') {
 			e.preventDefault();
 			e.stopPropagation();
-			mention(matches[Math.min(pick, matches.length - 1)]);
+			mention(matches[Math.min(pick, matches.length - 1)].name);
 		} else if (e.key === 'Escape') {
 			e.stopPropagation();
 			dismissed = caret;
@@ -250,15 +250,18 @@
 		}}></textarea>
 	{#if matches.length}
 		<ul class="mc-mentions" role="listbox" aria-label="Mention someone">
-			{#each matches as name, i (name)}
+			{#each matches as person, i (person.name)}
 				<li role="option" aria-selected={i === pick}>
 					<button
 						type="button"
 						class:mc-picked={i === pick}
 						onmousedown={(e) => {
 							e.preventDefault();
-							mention(name);
-						}}>@{name}</button
+							mention(person.name);
+						}}
+						>@{person.name}{#if !person.emailed}<span class="mc-noemail">
+								· no email, won't be notified</span
+							>{/if}</button
 					>
 				</li>
 			{/each}
@@ -396,6 +399,10 @@
 	.mc-mentions button.mc-picked,
 	.mc-mentions button:hover {
 		background: color-mix(in oklch, var(--color-base-content) 8%, transparent);
+	}
+	.mc-noemail {
+		color: color-mix(in oklch, var(--color-base-content) 45%, transparent);
+		font-size: 0.75rem;
 	}
 	.mc-hint {
 		margin-top: -0.25rem;

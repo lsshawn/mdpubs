@@ -64,8 +64,8 @@ export type CommentsState = CommentsConfig & {
 	/** The signed-in viewer, when there is one. */
 	viewer: { name: string; picture: string | null } | null;
 	comments: CommentDto[];
-	/** Names that can be @mentioned: the owner and commenters who left an email. */
-	people: string[];
+	/** Who can be @mentioned: the owner and every commenter. `emailed`: they'll get an email. */
+	people: { name: string; emailed: boolean }[];
 };
 
 export class CommentError extends Error {
@@ -201,7 +201,7 @@ export async function getCommentsState(note: Note, viewer: Viewer): Promise<Comm
 				? { name: viewer.embed.name, picture: null }
 				: null,
 		comments,
-		people: (await mentionable(note)).map((p) => p.name)
+		people: (await mentionable(note)).map((p) => ({ name: p.name, emailed: !!p.email }))
 	};
 }
 

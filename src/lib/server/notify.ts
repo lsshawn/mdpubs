@@ -143,12 +143,15 @@ export async function followedThread(email: string, threadId: string) {
 
 // --- mentions ---------------------------------------------------------------
 
+export type Mentionable = { name: string; email: string | null };
+
 /**
- * People who can be @mentioned on a note: its owner and everyone who left an
- * email when commenting. Later comments win when two share a name.
+ * People who can be @mentioned on a note: its owner and everyone who has
+ * commented. Only those with an email can be told about it. When two share a
+ * name, one with an email wins, then the later one.
  */
-export async function mentionable(note: Note): Promise<Person[]> {
-	const byName = new Map<string, Person>();
+export async function mentionable(note: Note): Promise<Mentionable[]> {
+	const byName = new Map<string, Mentionable>();
 	const [owner] = await db
 		.select({ name: userTable.name, username: userTable.username, email: userTable.email })
 		.from(userTable)
@@ -164,7 +167,9 @@ export async function mentionable(note: Note): Promise<Person[]> {
 		.where(and(eq(noteComment.noteId, note.id), isNull(noteComment.deletedAt)))
 		.orderBy(noteComment.createdAt);
 	for (const r of rows) {
-		if (r.email) byName.set(r.name.toLowerCase(), { name: r.name, email: r.email.toLowerCase() });
+		const key = r.name.toLowerCase();
+		if (r.email) byName.set(key, { name: r.name, email: r.email.toLowerCase() });
+		else if (!byName.has(key)) byName.set(key, { name: r.name, email: null });
 	}
 	return [...byName.values()];
 }
@@ -205,7 +210,8 @@ export async function queueCommentNotifications(note: Note, c: NoteComment): Pro
 	if (author) await follow(note.id, threadId, author, true);
 	if (owner) await follow(note.id, threadId, owner.email.toLowerCase(), false);
 
-	const mentioned = findMentions(c.body, people)
+	const reachable = people.filter((p): p is Person => !!p.email);
+	const mentioned = findMentions(c.body, reachable)
 		.map((p) => p.email)
 		.filter((e) => e !== author);
 	for (const e of mentioned) await follow(note.id, threadId, e, false);
