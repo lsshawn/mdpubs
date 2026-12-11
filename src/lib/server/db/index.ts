@@ -32,10 +32,30 @@ const perRequest = new WeakMap<object, DB>();
 let _db: DB | undefined;
 let _feedbackDb: FeedbackDB | undefined;
 
+/** Logs database calls slower than 3s, so a stall shows in `wrangler tail`. */
+async function timedFetch(input: Request | string | URL, init?: RequestInit): Promise<Response> {
+	const started = Date.now();
+	const slow = setTimeout(() => console.warn('[db] still waiting after 3s'), 3000);
+	try {
+		const res = await fetch(input, init);
+		const ms = Date.now() - started;
+		if (ms > 3000) console.warn(`[db] slow: ${ms}ms status ${res.status}`);
+		return res;
+	} catch (error) {
+		console.warn(`[db] failed after ${Date.now() - started}ms:`, error);
+		throw error;
+	} finally {
+		clearTimeout(slow);
+	}
+}
+
 function makeDb(): DB {
 	if (!DATABASE_URL) throw new Error('DATABASE_URL is not set');
 	if (!dev && !DATABASE_AUTH_TOKEN) throw new Error('DATABASE_AUTH_TOKEN is not set');
-	return drizzle(createClient({ url: DATABASE_URL, authToken: DATABASE_AUTH_TOKEN }), { schema });
+	return drizzle(
+		createClient({ url: DATABASE_URL, authToken: DATABASE_AUTH_TOKEN, fetch: timedFetch }),
+		{ schema }
+	);
 }
 
 function currentEvent(): object | null {
