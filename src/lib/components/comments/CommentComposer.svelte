@@ -401,6 +401,7 @@
 		background: color-mix(in oklch, var(--color-base-content) 8%, transparent);
 	}
 	.mc-noemail {
+		margin-left: 0.35em;
 		color: color-mix(in oklch, var(--color-base-content) 45%, transparent);
 		font-size: 0.75rem;
 	}
