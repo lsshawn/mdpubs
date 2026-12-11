@@ -55,6 +55,15 @@ export const load: PageServerLoad = async ({ params, fetch, url, locals, setHead
 		if (locals.session) headers.Authorization = `Bearer ${locals.session.id}`;
 		if (embedToken) headers['x-embed-token'] = embedToken;
 
+		// Everything that doesn't need the note goes out at the same time as it.
+		// Signing state (mdpubs-sign): a non-signable pub returns { enabled: false }.
+		// Signing is a progressive enhancement; never fail the page over it.
+		const signPromise = fetch(`${config.apiUrl}/notes/${params.id}/sign`, { headers })
+			.then((r) => (r.ok ? r.json() : null))
+			.then((s) => (s?.enabled ? s : null))
+			.catch(() => null);
+		const grantPromise = embedToken ? readEmbedGrant(embedToken, params.id) : null;
+
 		const res = await fetch(`${config.apiUrl}/notes/${params.id}?parse=markdown`, { headers });
 
 		if (!res.ok) {
@@ -82,23 +91,23 @@ export const load: PageServerLoad = async ({ params, fetch, url, locals, setHead
 			note.html = parseCustomComponentsInHtml(note.html, { apiUrl: config.apiUrl });
 		}
 
-		let versions = null;
-		if (showDiffs && note?.frontmatter?.mdpubs) {
+		const versionsPromise = (async () => {
+			if (!showDiffs || !note?.frontmatter?.mdpubs) return null;
 			const versionsRes = await fetch(
 				`${config.apiUrl}/notes/${note.frontmatter.mdpubs}/versions?diffs=true`,
 				{ headers }
 			);
-			if (versionsRes.ok) {
-				const versionsData = await versionsRes.json();
-				// Sort versions descending to show latest first
-				versions = versionsData.versions.sort(
-					(a: { version: number }, b: { version: number }) => b.version - a.version
-				);
-			} else {
+			if (!versionsRes.ok) {
 				// Don't throw an error, just log it and the page will show a message.
 				console.error('Failed to load note versions');
+				return null;
 			}
-		}
+			const versionsData = await versionsRes.json();
+			// Sort versions descending to show latest first
+			return versionsData.versions.sort(
+				(a: { version: number }, b: { version: number }) => b.version - a.version
+			);
+		})();
 
 		// Generate meta tags for social sharing. The note title/description carry the
 		// per-note context (WhatsApp, iMessage, Slack, etc. show og:title as the
@@ -135,46 +144,32 @@ export const load: PageServerLoad = async ({ params, fetch, url, locals, setHead
 			].join(', ')
 		});
 
-		// Signing state (mdpubs-sign). The API reads the signer config from content
-		// and reports progress; a non-signable pub returns { enabled: false }.
-		let signState = null;
-		try {
-			const signRes = await fetch(`${config.apiUrl}/notes/${params.id}/sign`, { headers });
-			if (signRes.ok) {
-				const s = await signRes.json();
-				if (s?.enabled) signState = s;
-			}
-		} catch {
-			// Signing is a progressive enhancement; never fail the page over it.
-		}
+		const grant = grantPromise ? embedAllows(await grantPromise, { userId: note?.userId }) : null;
 
 		// Margin comments (mdpubs-comments). Markdown pubs only; like signing, the
 		// page still renders if this fails.
-		const grant = embedToken
-			? embedAllows(await readEmbedGrant(embedToken, params.id), { userId: note?.userId })
-			: null;
-		let comments = null;
-		if (!isHtml && (note?.frontmatter?.['mdpubs-comments'] || grant?.c)) {
-			try {
-				const commentsRes = await fetch(`${config.apiUrl}/notes/${params.id}/comments`, {
-					headers
-				});
-				if (commentsRes.ok) {
-					const c = await commentsRes.json();
-					if (c?.enabled) comments = c;
-				}
-			} catch {
-				// Comments are an extra; never fail the page over them.
-			}
-		}
+		const commentsPromise =
+			!isHtml && (note?.frontmatter?.['mdpubs-comments'] || grant?.c)
+				? fetch(`${config.apiUrl}/notes/${params.id}/comments`, { headers })
+						.then((r) => (r.ok ? r.json() : null))
+						.then((c) => (c?.enabled ? c : null))
+						.catch(() => null)
+				: null;
 
 		// The history button ("what changed?"). The note's owner always gets it;
 		// everyone else only when the note says `mdpubs-history: public`, so old
 		// wording (an earlier price, say) is not one click away by default.
-		const canManage =
-			!!locals.user &&
-			!!note?.userId &&
-			(await canManageNote({ userId: note.userId, orgId: note.orgId ?? null }, locals.user.id));
+		const canManagePromise =
+			!!locals.user && !!note?.userId
+				? canManageNote({ userId: note.userId, orgId: note.orgId ?? null }, locals.user.id)
+				: false;
+
+		const [versions, signState, comments, canManage] = await Promise.all([
+			versionsPromise,
+			signPromise,
+			commentsPromise,
+			canManagePromise
+		]);
 		let historyOpen = false;
 		if (!isHtml) {
 			const setting = note?.frontmatter?.['mdpubs-history'];

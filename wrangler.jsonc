@@ -52,6 +52,12 @@
 	// Sends comment emails that are due (src/lib/server/notify.ts). The handler
 	// is added to the built worker by scripts/add-cron.mjs, run by `pnpm build`.
 	"triggers": { "crons": ["*/5 * * * *"] },
+	// Run the Worker beside the database (Turso, aws-eu-west-1), not beside the
+	// reader. A page makes many queries one after another; from Asia each was a
+	// round trip to Ireland and some stalled for seconds (524s on custom domains).
+	// Placed here, only the reader's one request crosses the world. Static assets
+	// are still served from the nearest edge. Move this with the database.
+	"placement": { "mode": "targeted", "region": "aws:eu-west-1" },
 	// Public runtime config, read via $env/dynamic/public in src/lib/config.ts.
 	// These are PUBLIC by definition (they ship to the client), so they live here
 	// in plaintext rather than as secrets. Update here to change them in prod.

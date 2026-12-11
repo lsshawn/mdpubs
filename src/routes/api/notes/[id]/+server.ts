@@ -24,6 +24,7 @@ import { embedTokenOf, readEmbedGrant } from '#lib/server/embed.js';
 import { env } from 'cloudflare:workers';
 import { notifyLive } from '#lib/server/live.js';
 import { emitWebhook } from '#lib/server/webhooks.js';
+import { cachedNote, noteCacheKey, storeNote } from '#lib/server/api/note-cache.js';
 
 const noteService = new NoteService();
 
@@ -85,6 +86,14 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			return Response.json(noteVersion);
 		}
 
+		// A public note as it is now: served from the edge cache when rendered before.
+		const cacheKey = await noteCacheKey(event.params.id!, url);
+		if (cacheKey) {
+			const hit = await cachedNote(cacheKey);
+			if (hit) return hit;
+		}
+		const respond = (res: Response) => (cacheKey ? storeNote(cacheKey, res) : res);
+
 		// Current version. Signable private notes are reachable via link (so signers
 		// can view) — getNoteForSigning applies that rule, else the privacy gate.
 		// An embed token reads as the owner who signed it: the same gate then
@@ -105,10 +114,10 @@ export async function GET(event: RequestEvent): Promise<Response> {
 				note.content || '',
 				note.imageMap
 			);
-			if (only === 'frontmatter') return Response.json(frontmatter);
-			return Response.json({ ...note, frontmatter, markdownBody, toc, html });
+			if (only === 'frontmatter') return respond(Response.json(frontmatter));
+			return respond(Response.json({ ...note, frontmatter, markdownBody, toc, html }));
 		}
-		return Response.json(note);
+		return respond(Response.json(note));
 	} catch (error) {
 		if (error instanceof NotFoundError || error instanceof NoteNotOwnedError)
 			return notFoundOrPrivate();
