@@ -32,12 +32,15 @@ export async function GET(event: RequestEvent) {
 	// Only the company's members get a session on its domain. Anyone else falls
 	// back to that domain's own login page (email code works there).
 	if (!(await getOrgRole(org.id, locals.user.id))) {
-		redirect(302, `https://${host}/login?local=1&redirectTo=${encodeURIComponent(path)}`);
+		redirect(302, `https://${host}/login?local=1&redirectTo=${encodeURIComponent(path)}`, {
+			external: true
+		});
 	}
 
 	const code = await createHandoffCode(locals.user.id, host);
 	redirect(
 		302,
-		`https://${host}/api/auth/claim?code=${encodeURIComponent(code)}&to=${encodeURIComponent(path)}`
+		`https://${host}/api/auth/claim?code=${encodeURIComponent(code)}&to=${encodeURIComponent(path)}`,
+		{ external: true }
 	);
 }

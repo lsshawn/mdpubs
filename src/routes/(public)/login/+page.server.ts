@@ -24,7 +24,9 @@ export async function load(event: RequestEvent) {
 	// On a company domain, log in through mdpubs.com so one login covers both.
 	// `local=1` is the fallback when the handoff can't log this visitor in here.
 	if (isCustomDomainHost(event.url.host) && !event.url.searchParams.has('local')) {
-		return redirect(302, handoffUrl(event.url.host, redirectTo === '/account' ? '/' : redirectTo));
+		return redirect(302, handoffUrl(event.url.host, redirectTo === '/account' ? '/' : redirectTo), {
+			external: true
+		});
 	}
 	return { redirectTo };
 }
