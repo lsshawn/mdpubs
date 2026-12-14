@@ -8,15 +8,19 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { fade } from 'svelte/transition';
-	import { Settings, Pencil, Trash2 } from 'lucide-svelte';
+	import { Settings, Pencil, Trash2, UserPlus } from 'lucide-svelte';
+	import ShareDialog from '#lib/components/ShareDialog.svelte';
 	import { NOTE_SETTINGS, type NoteSetting } from '#lib/helpers/note-settings.js';
 
 	let {
 		noteId,
 		settings,
+		guests,
 		raised = false
 	}: {
 		noteId: string;
+		/** Who the author shared this note with. */
+		guests: { email: string; name: string | null }[];
 		/** Which settings are on now, by id. */
 		settings: Record<string, boolean>;
 		/** Sit higher: the signing button has the corner. */
@@ -27,6 +31,7 @@
 	/** A switch flipped but not saved yet: shown as already flipped. */
 	let pending = $state<Record<string, boolean>>({});
 	let confirmDelete = $state(false);
+	let sharing = $state(false);
 	let message = $state<string | null>(null);
 
 	const isOn = (s: NoteSetting) => pending[s.id] ?? settings[s.id] ?? false;
@@ -70,6 +75,20 @@
 			>
 				<Pencil size={16} /> Edit
 			</a>
+			<button
+				type="button"
+				class="flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-left text-sm font-medium hover:bg-base-200"
+				role="menuitem"
+				onclick={() => {
+					close();
+					sharing = true;
+				}}
+			>
+				<UserPlus size={16} /> Share
+				{#if guests.length}
+					<span class="ml-auto badge badge-ghost badge-sm">{guests.length}</span>
+				{/if}
+			</button>
 
 			<div class="my-1 border-t border-base-200"></div>
 
@@ -148,6 +167,10 @@
 				Each switch writes a line in the note's frontmatter.
 			</p>
 		</div>
+	{/if}
+
+	{#if sharing}
+		<ShareDialog {guests} isPrivate={!!settings.private} onclose={() => (sharing = false)} />
 	{/if}
 
 	<button

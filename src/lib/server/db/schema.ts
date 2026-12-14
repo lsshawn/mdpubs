@@ -221,6 +221,37 @@ export const note = sqliteTable(
 	})
 );
 
+/**
+ * Guests: people the author shared one private note with, Notion-style. Keyed
+ * by EMAIL, like org invites, so a guest needs no account yet: the first time
+ * they log in with that email (any auth path) the note opens for them.
+ *
+ * Read-only access to that one note (see canReadPrivateNote). Guests never get
+ * edit, settings or company access. A public note needs no guest row to be
+ * read, but rows are kept so access survives the note going private.
+ */
+export const noteGuest = sqliteTable(
+	'note_guests',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => nanoid()),
+		noteId: integer('note_id')
+			.notNull()
+			.references(() => note.id, { onDelete: 'cascade' }),
+		// Lowercased at every write site so the read check can match exactly.
+		email: text('email').notNull(),
+		invitedByUserId: text('invited_by_user_id').references(() => user.id, {
+			onDelete: 'set null'
+		}),
+		createdAt: CreatedAt
+	},
+	(g) => ({
+		noteEmailIdx: uniqueIndex('idx_note_guests_note_email').on(g.noteId, g.email),
+		emailIdx: index('idx_note_guests_email').on(g.email)
+	})
+);
+
 export const noteVersion = sqliteTable(
 	'note_versions',
 	{
@@ -671,6 +702,7 @@ export type Session = typeof session.$inferSelect;
 export type User = typeof user.$inferSelect;
 export type NewUser = typeof user.$inferInsert;
 export type Note = typeof note.$inferSelect;
+export type NoteGuest = typeof noteGuest.$inferSelect;
 export type NewNote = typeof note.$inferInsert;
 export type NoteVersion = typeof noteVersion.$inferSelect;
 export type NewNoteVersion = typeof noteVersion.$inferInsert;

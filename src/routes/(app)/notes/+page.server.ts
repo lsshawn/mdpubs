@@ -5,6 +5,7 @@ import { config } from '#lib/config.js';
 import { and, eq, or, like, sql, isNull, desc, inArray } from 'drizzle-orm';
 import { canManageOrg, canReopenSigning, getOrgRole } from '#lib/server/org.js';
 import { deleteFolder } from '#lib/server/storage.js';
+import { sharedWithUser } from '#lib/server/guests.js';
 import {
 	renderTitleMarkdown,
 	highlightTitleHtml,
@@ -265,7 +266,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const totalNotes = totalNotesResult[0].count;
 	const totalPages = Math.ceil(totalNotes / PAGE_SIZE);
 
+	// Pages other people shared with this user as a guest: personal view only.
+	const shared = !activeOrg && !query && page === 1 ? await sharedWithUser(locals.user.email) : [];
+
 	return {
+		shared,
 		managesActiveOrg,
 		// `titleHtml` is the title's inline markdown, rendered and allowlisted here
 		// rather than in the component: it is injected with {@html}, so it must be

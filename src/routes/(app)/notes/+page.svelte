@@ -478,6 +478,24 @@
 		</form>
 	</header>
 
+	{#if data.shared.length}
+		<section class="mt-3 rounded-box border border-base-300 bg-base-100 px-4 py-3">
+			<h2 class="mb-1 text-sm font-medium text-base-content/70">Shared with you</h2>
+			<ul class="divide-y divide-base-200">
+				{#each data.shared as s (s.publicId)}
+					<li class="flex items-center gap-3 py-1.5 text-sm">
+						<a href="/{s.publicId}" class="link flex-1 truncate link-hover"
+							>{s.title || 'Untitled'}</a
+						>
+						<span class="truncate text-xs text-base-content/50">
+							{s.ownerName || s.ownerUsername || ''}
+						</span>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	<!--
 		One fixed-height row that swaps contents rather than two rows that appear and
 		disappear: selecting a note replaces the workspace description with the bulk

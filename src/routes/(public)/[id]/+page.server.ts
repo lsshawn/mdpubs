@@ -15,6 +15,7 @@ import { NoteService } from '#lib/server/api/services/note.js';
 import { NoteLockedError } from '#lib/server/api/db.js';
 import { setFrontmatterKey } from '#lib/helpers/frontmatter-edit.js';
 import { NOTE_SETTINGS, settingById, settingOn } from '#lib/helpers/note-settings.js';
+import { addGuests, guestsForNote, parseEmails, removeGuests } from '#lib/server/guests.js';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -33,7 +34,12 @@ async function assertNotPrivate(id: string, currentUserId?: string): Promise<voi
 	// `id` is the unguessable publicId — the enumerable integer id is never a
 	// valid public address.
 	const [row] = await db
-		.select({ isPrivate: noteTable.isPrivate, userId: noteTable.userId, orgId: noteTable.orgId })
+		.select({
+			id: noteTable.id,
+			isPrivate: noteTable.isPrivate,
+			userId: noteTable.userId,
+			orgId: noteTable.orgId
+		})
 		.from(noteTable)
 		.where(and(eq(noteTable.publicId, id), isNull(noteTable.deletedAt)));
 
@@ -190,17 +196,19 @@ export const load: PageServerLoad = async ({ params, fetch, url, locals, setHead
 					});
 
 		// The gear menu: only the note's own author, on the markdown view.
-		const owner =
-			!!locals.user && note?.userId === locals.user.id && !isHtml && !showDiffs
-				? {
-						settings: Object.fromEntries(
-							NOTE_SETTINGS.map((s) => [
-								s.id,
-								s.id === 'private' ? !!note.isPrivate : settingOn(s, note?.frontmatter ?? null)
-							])
-						)
-					}
-				: null;
+		const isOwner = !!locals.user && note?.userId === locals.user.id && !isHtml && !showDiffs;
+		const guests = isOwner ? await guestsForNote(note.id) : [];
+		const owner = isOwner
+			? {
+					guests,
+					settings: Object.fromEntries(
+						NOTE_SETTINGS.map((s) => [
+							s.id,
+							s.id === 'private' ? !!note.isPrivate : settingOn(s, note?.frontmatter ?? null)
+						])
+					)
+				}
+			: null;
 
 		return {
 			note,
@@ -284,6 +292,25 @@ export const actions: Actions = {
 			console.error('Note setting failed:', e);
 			return fail(500, { error: 'Could not save the change' });
 		}
+		return { ok: true };
+	},
+
+	/** Share this note with guests by email (comma or newline separated). */
+	addGuest: async ({ params, request, locals }) => {
+		const note = await ownNote(params.id, locals.user?.id);
+		if (!note) return fail(404, { error: 'Not your note' });
+		const { emails, invalid } = parseEmails(String((await request.formData()).get('emails') ?? ''));
+		if (invalid.length) return fail(400, { error: `Not an email: ${invalid.join(', ')}` });
+		if (!emails.length) return fail(400, { error: 'Add an email' });
+		await addGuests(locals.user!, [params.id], emails);
+		return { ok: true };
+	},
+
+	removeGuest: async ({ params, request, locals }) => {
+		const note = await ownNote(params.id, locals.user?.id);
+		if (!note) return fail(404, { error: 'Not your note' });
+		const email = String((await request.formData()).get('email') ?? '').toLowerCase();
+		await removeGuests(locals.user!.id, [params.id], [email]);
 		return { ok: true };
 	},
 

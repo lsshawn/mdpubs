@@ -8,7 +8,8 @@
 		LogOut,
 		Menu,
 		Settings,
-		Users
+		Users,
+		UserPlus
 	} from 'lucide-svelte';
 	import { navigating, page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -49,6 +50,7 @@
 	 */
 	let nav = $derived([
 		{ label: 'Notes', href: withOrg('/notes'), icon: FileText, match: '/notes' },
+		{ label: 'Guests', href: '/account/guests', icon: UserPlus, match: '/account/guests' },
 		...(activeOrg
 			? [
 					{

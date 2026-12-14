@@ -8,8 +8,14 @@
  *   - domain-provisioning endpoints (membership/role checks)
  */
 import { db } from '#lib/server/db/index.js';
-import { organization, orgInvite, orgMember, user as userTable } from '#lib/server/db/schema.js';
-import { and, eq, isNull } from 'drizzle-orm';
+import {
+	noteGuest,
+	organization,
+	orgInvite,
+	orgMember,
+	user as userTable
+} from '#lib/server/db/schema.js';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Organization } from '#lib/server/db/schema.js';
 
 export type OrgRole = 'owner' | 'admin' | 'member';
@@ -52,16 +58,24 @@ export async function getOrgRole(orgId: string, userId: string): Promise<OrgRole
 }
 
 /**
- * True if the user may read this private note: its author, or any member of
- * the company it is filed under. Private means private to the company.
+ * True if the user may read this private note: its author, any member of the
+ * company it is filed under (private means private to the company), or a guest
+ * the author shared this one note with (note_guests, matched by email).
  */
 export async function canReadPrivateNote(
-	note: { userId: string | null; orgId: string | null },
+	note: { id: number; userId: string | null; orgId: string | null },
 	userId?: string | null
 ): Promise<boolean> {
 	if (!userId) return false;
 	if (note.userId === userId) return true;
-	return !!note.orgId && (await getOrgRole(note.orgId, userId)) !== null;
+	if (note.orgId && (await getOrgRole(note.orgId, userId)) !== null) return true;
+	const [g] = await db
+		.select({ id: noteGuest.id })
+		.from(noteGuest)
+		.innerJoin(userTable, eq(sql`lower(${userTable.email})`, noteGuest.email))
+		.where(and(eq(noteGuest.noteId, note.id), eq(userTable.id, userId)))
+		.limit(1);
+	return !!g;
 }
 
 /** True if the user may manage the org's domain/settings (owner or admin). */

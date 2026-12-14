@@ -119,6 +119,14 @@
 		</div>
 
 		<div class="mb-10">
+			<h3 class="text-xl font-bold text-base-content">Guests</h3>
+			<p class="py-2 text-base-content/70">
+				See everyone you shared a page with, and add or remove their pages.
+			</p>
+			<a href={resolve('/(app)/account/guests')} class="btn btn-sm">Manage guests</a>
+		</div>
+
+		<div class="mb-10">
 			<div class="flex items-center gap-2">
 				<h3 class="text-xl font-bold text-base-content">Username</h3>
 				<div class="badge badge-ghost badge-sm" class:badge-info={data.user.plan === 'free'}>
