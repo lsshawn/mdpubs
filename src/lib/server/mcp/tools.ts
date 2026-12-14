@@ -64,6 +64,7 @@ Rules:
 - mdpubs-sign-order: parallel lets signers sign in any order; without it they sign top to bottom.
 - Optional mdpubs-signer-fields: entries like "Title?" collect extra fields at signing ("?" = optional). Name, email and date are always collected.
 - Optional mdpubs-is-private: true hides it from the user's public profile; anyone with the link can still open and sign it.
+- Optional mdpubs-guests: [ana@acme.com, ben@acme.com] shares a private document with those people; each gets the link by email and reads it after logging in with that address. Removing an address takes access away. Entries shown as sha256:… are guests whose email is hidden from you; keep them as they are.
 - Quote frontmatter values that contain ": ".
 - End the frontmatter with a one-line key such as mdpubs-sign: true, never with a list. A list that is the last key is ignored.
 - Write for a phone: short paragraphs, small tables.
