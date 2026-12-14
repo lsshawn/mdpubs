@@ -2,6 +2,13 @@
 
 Newest first. One line per change: date, what, and the number it should move.
 
+- 2026-12-14: a "Before you start" section in the landing page body names and links all 10
+  contract templates, the 3 guides, the 3 comparison pages and /mcp, each tagged with a
+  `body-link` Umami event. The lists come from the same content files the hubs and the
+  sitemap read, so a new page needs no second edit here. Moves: indexed pages (17 marketing
+  pages had one footer link and a sitemap entry; /mcp had neither), and visitors reaching the
+  free templates from the landing page.
+
 - 2026-12-07: /mcp is a readable page instead of 405 Method Not Allowed, in the sitemap,
   allowed to AI crawlers and linked from llms.txt; the MCP transport still answers POST on
   the same URL, and a client opening the stream with Accept: text/event-stream still gets

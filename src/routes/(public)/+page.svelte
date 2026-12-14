@@ -16,6 +16,11 @@
 	import FeedbackWidget from '#lib/components/FeedbackWidget.svelte';
 	import { config } from '#lib/config.js';
 	import { checkoutHref } from '#lib/helpers/checkout.js';
+	import type { PageData } from './$types';
+
+	// The template, guide and comparison lists for the "Before you start"
+	// section, loaded in +page.server.ts from the pseo content files.
+	let { data }: { data: PageData } = $props();
 
 	// Every CTA on this page goes straight to Stripe monthly checkout, in the same
 	// window, rather than via /login. Falls back to /login if the link is unset.
@@ -479,6 +484,78 @@
 				</p>
 			</li>
 		</ol>
+	</section>
+
+	<!--
+		The rest of the site, in the body rather than only the footer. These are the
+		pages a visitor who is not ready to pay actually wants, and the only way
+		Google reaches them other than the sitemap: a footer link on one page is a
+		weak signal, a body section listing each page by name is not.
+	-->
+	<section class="more-pages">
+		<h2>Before you start</h2>
+
+		<div class="mp-grid">
+			<div class="mp-col">
+				<h3>Contract templates</h3>
+				<p>A full contract per trade, free to copy or send for signature.</p>
+				<ul>
+					{#each data.templates as t (t.slug)}
+						<li>
+							<a
+								href={resolve('/(public)/templates/[slug]', { slug: t.slug })}
+								data-umami-event="body-link"
+								data-umami-event-to="templates/{t.slug}">{t.heading}</a
+							>
+						</li>
+					{/each}
+				</ul>
+				<p class="mp-all">
+					<a
+						href={resolve('/(public)/templates')}
+						data-umami-event="body-link"
+						data-umami-event-to="templates">All templates →</a
+					>
+				</p>
+			</div>
+
+			<div class="mp-col">
+				<h3>How it works with your AI</h3>
+				<p>Set-up and signing, step by step, for each assistant.</p>
+				<ul>
+					{#each data.guides as g (g.slug)}
+						<li>
+							<a
+								href={resolve('/(public)/guides/[slug]', { slug: g.slug })}
+								data-umami-event="body-link"
+								data-umami-event-to="guides/{g.slug}">{g.h1}</a
+							>
+						</li>
+					{/each}
+					<li>
+						<a href={resolve('/mcp')} data-umami-event="body-link" data-umami-event-to="mcp"
+							>The MdPubs MCP connector</a
+						>
+					</li>
+				</ul>
+			</div>
+
+			<div class="mp-col">
+				<h3>Compared with</h3>
+				<p>Prices and limits, checked against each competitor's own pricing page.</p>
+				<ul>
+					{#each data.alternatives as a (a.slug)}
+						<li>
+							<a
+								href={resolve('/(public)/alternatives/[slug]', { slug: a.slug })}
+								data-umami-event="body-link"
+								data-umami-event-to="alternatives/{a.slug}">{a.name}</a
+							>
+						</li>
+					{/each}
+				</ul>
+			</div>
+		</div>
 	</section>
 
 	<section class="sd-scene act-cta" id="start">
@@ -1300,6 +1377,61 @@
 			opacity: 0;
 		}
 
+		.more-pages {
+			max-width: 900px;
+			margin: 0 auto;
+			padding: 110px 16px 0;
+		}
+		.more-pages h2 {
+			font: 600 clamp(28px, 3.6vw, 44px) / 1.1 var(--sd-font-display);
+			letter-spacing: -0.02em;
+			text-align: center;
+			text-wrap: balance;
+		}
+		.mp-grid {
+			margin-top: 40px;
+			display: grid;
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: 20px;
+		}
+		.mp-col {
+			padding: 24px;
+			border: 1px solid var(--sd-hairline);
+			border-radius: 14px;
+		}
+		.mp-col h3 {
+			font: 600 18px/1.2 var(--sd-font-display);
+			letter-spacing: -0.015em;
+		}
+		.mp-col > p {
+			margin-top: 8px;
+			font-size: 14px;
+			line-height: 1.5;
+			color: var(--sd-ink-soft);
+		}
+		.mp-col ul {
+			margin-top: 16px;
+			display: grid;
+			gap: 9px;
+			list-style: none;
+			padding: 0;
+			font-size: 14.5px;
+			line-height: 1.4;
+		}
+		.mp-col a {
+			text-decoration: underline;
+			text-underline-offset: 3px;
+			text-decoration-color: var(--sd-hairline);
+		}
+		.mp-col a:hover {
+			text-decoration-color: var(--sd-accent);
+			color: var(--sd-accent);
+		}
+		.mp-all {
+			margin-top: 16px;
+			font: 500 13px var(--sd-font-mono);
+		}
+
 		footer {
 			display: flex;
 			flex-wrap: wrap;
@@ -1362,6 +1494,17 @@
 				gap: 14px;
 			}
 			.con {
+				padding: 20px;
+			}
+			.more-pages {
+				padding-top: 80px;
+			}
+			.mp-grid {
+				grid-template-columns: minmax(0, 1fr);
+				margin-top: 28px;
+				gap: 14px;
+			}
+			.mp-col {
 				padding: 20px;
 			}
 			.cards {

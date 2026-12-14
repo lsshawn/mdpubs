@@ -45,6 +45,19 @@ visitor against 150, 0 CTA clicks, 0 new paying. Nothing downstream can be read
 yet — a conversion rate on 1 visitor says nothing. So the work is traffic, and
 stays on traffic until the visitor line moves.
 
+**Week of 2026-12-07 (day 14 of 90): missed the same step again.** 1 visitor
+against 150, 0 CTA clicks, 0 new paying, MRR still $8.25 from 1 account. Two
+weeks at 1 visitor is not a slow start, it is no distribution: nothing outside
+this repo points at the site. Every queued item that would change that —
+directory submissions, Show HN, Product Hunt, Reddit, the X drafts — is waiting
+on a login or an approval the coder run does not have, and all of them are
+listed under Decisions. Until one of those is sent, the visitor line cannot
+move, and no amount of page work here will move it. The site-side half of the
+job is what this week took: the 17 marketing pages were reachable from one
+footer link and the sitemap, which is the weakest internal linking Google
+accepts. **The single highest-leverage thing now is the owner sending the MCP
+directory submissions in growth/mcp-directories.md.**
+
 Traffic is blocked on distribution, not on pages: there are 21 marketing pages
 and almost nobody arriving at them. The distribution channels queued below
 (directories, launches, posts) are what change that, and all of them hand
@@ -58,6 +71,7 @@ opened it.
 | ---------------------------------------------- | --------------------------- | ------------------------------- |
 | pageview                                       | every page                  | browser script in src/app.html  |
 | `cta` (at, plan)                               | landing Start buttons, /mcp | data-umami-event                |
+| `body-link` (to)                               | landing "Before you start"  | data-umami-event                |
 | `pseo-cta` (slug)                              | /templates/<slug>           | data-umami-event                |
 | `compare-cta`, `guide-cta` (slug)              | /alternatives, /guides      | data-umami-event                |
 | `signup` (via)                                 | new account                 | server, src/lib/server/track.ts |
@@ -90,8 +104,12 @@ Monday 07:00 in company-os (seo-weekly). The card goes to WhatsApp at 09:00.
       serves the MCP transport to a client that posts JSON. Listing copy and the
       submission steps are prepared in growth/mcp-directories.md; sending them
       needs the owner's logins (see Decisions).
-- [ ] Link the /mcp page and the template pages from the landing page body (not
-      just the footer) so Google finds them through more than the sitemap.
+- [x] 2026-12-14: a "Before you start" section in the landing page body listing
+      all 10 templates, the 3 guides, the 3 comparison pages and /mcp by name,
+      each link tagged `body-link`. The lists are read from the same content
+      files the hubs and the sitemap read, so a new page appears here with no
+      second edit. Before this, those 17 pages had one footer link each and the
+      sitemap; /mcp had neither.
 - [ ] Launch kit: Show HN, Product Hunt, Indie Hackers and r/ClaudeAI posts in
       growth/launch.md, one launch per week from 2026-12-08.
 - [ ] Proposal templates folder (`<profession> proposal template`), 10 pages,
