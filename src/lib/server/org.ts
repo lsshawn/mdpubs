@@ -51,6 +51,19 @@ export async function getOrgRole(orgId: string, userId: string): Promise<OrgRole
 	return (m?.role as OrgRole) ?? null;
 }
 
+/**
+ * True if the user may read this private note: its author, or any member of
+ * the company it is filed under. Private means private to the company.
+ */
+export async function canReadPrivateNote(
+	note: { userId: string | null; orgId: string | null },
+	userId?: string | null
+): Promise<boolean> {
+	if (!userId) return false;
+	if (note.userId === userId) return true;
+	return !!note.orgId && (await getOrgRole(note.orgId, userId)) !== null;
+}
+
 /** True if the user may manage the org's domain/settings (owner or admin). */
 export async function canManageOrg(orgId: string, userId: string): Promise<boolean> {
 	const role = await getOrgRole(orgId, userId);

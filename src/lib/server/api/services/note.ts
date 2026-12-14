@@ -26,7 +26,7 @@ import type { Note, NoteVersion } from '#lib/server/db/schema.js';
 import { uploadFile, deleteFiles, deleteFolder, normalizeImageMap } from '#lib/server/storage.js';
 import type { R2Bucket } from '@cloudflare/workers-types';
 import { config } from '../config';
-import { resolveNoteOrg } from '#lib/server/org.js';
+import { canReadPrivateNote, resolveNoteOrg } from '#lib/server/org.js';
 import { settingsFromFrontmatter } from '#lib/helpers/frontmatter-settings.js';
 import { renderNumberedCode } from '#lib/helpers/code-lines.js';
 import { keepReferencedImages } from '#lib/helpers/image-refs.js';
@@ -389,7 +389,7 @@ export class NoteService {
 			return note;
 		}
 
-		if (!userId || note.userId !== userId) {
+		if (!(await canReadPrivateNote(note, userId))) {
 			throw new NoteNotOwnedError('Note does not belong to you or is not public');
 		}
 

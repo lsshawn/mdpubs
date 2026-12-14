@@ -5,7 +5,7 @@ import { config } from '#lib/config.js';
 import { db } from '#lib/server/db/index.js';
 import { note as noteTable } from '#lib/server/db/schema.js';
 import { isCustomDomainHost } from '#lib/server/host.js';
-import { canManageNote } from '#lib/server/org.js';
+import { canManageNote, canReadPrivateNote } from '#lib/server/org.js';
 import { plainTitle, warmOgImage } from '#lib/server/og.js';
 import { parseCustomComponentsInHtml } from '#lib/helpers/custom-components-parser.js';
 import { embedAllows, readEmbedGrant } from '#lib/server/embed.js';
@@ -33,11 +33,11 @@ async function assertNotPrivate(id: string, currentUserId?: string): Promise<voi
 	// `id` is the unguessable publicId — the enumerable integer id is never a
 	// valid public address.
 	const [row] = await db
-		.select({ isPrivate: noteTable.isPrivate, userId: noteTable.userId })
+		.select({ isPrivate: noteTable.isPrivate, userId: noteTable.userId, orgId: noteTable.orgId })
 		.from(noteTable)
 		.where(and(eq(noteTable.publicId, id), isNull(noteTable.deletedAt)));
 
-	if (row?.isPrivate && row.userId !== currentUserId) {
+	if (row?.isPrivate && !(await canReadPrivateNote(row, currentUserId))) {
 		throw error(403, 'PRIVATE_NOTE');
 	}
 }

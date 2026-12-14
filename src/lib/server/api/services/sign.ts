@@ -28,6 +28,7 @@
 
 import { createHash } from 'node:crypto';
 import { database, NotFoundError, NoteNotOwnedError } from '../db';
+import { canReadPrivateNote } from '#lib/server/org.js';
 import { uploadFile, publicUrl, deleteFiles } from '#lib/server/storage.js';
 import type { R2Bucket } from '@cloudflare/workers-types';
 import { nanoid } from 'nanoid';
@@ -876,8 +877,7 @@ class SignService {
 	async getNoteForSigning(noteId: number, userId?: string): Promise<Note> {
 		const note = await database.getNoteById(noteId);
 		if (!note || note.deletedAt) throw new NotFoundError('Note not found');
-		const isOwner = !!userId && note.userId === userId;
-		if (!note.isPrivate || isOwner) return note;
+		if (!note.isPrivate || (await canReadPrivateNote(note, userId))) return note;
 		// Private + not owner: allow only if it's a signable pub.
 		if (this.parseConfig(note).enabled) return note;
 		throw new NoteNotOwnedError('Note does not belong to you or is not public');
