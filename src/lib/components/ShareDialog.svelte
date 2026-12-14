@@ -88,7 +88,9 @@
 
 		<p class="mt-2 text-xs text-base-content/60">
 			{#if isPrivate}
-				Guests can read this note after logging in with their email. We email them the link.
+				Guests can read this note after logging in with their email. We email them the link. The
+				list is saved as <code>mdpubs-guests</code> in the note's frontmatter; readers see the emails
+				hashed.
 			{:else}
 				This note is public, so anyone with the link can read it. Guests keep access if you make it
 				private.

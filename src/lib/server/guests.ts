@@ -1,19 +1,28 @@
 /**
  * Note guests: share one private note with someone by email, Notion-style.
  *
- * Rows live in note_guests, keyed by email so the guest needs no account yet.
- * canReadPrivateNote (org.ts) is the read check. Only a note's author can add
- * or remove its guests; every helper here takes the owner's id and ignores
- * notes that aren't theirs.
+ * Where the list lives: the note's `mdpubs-guests` frontmatter
+ * (src/lib/helpers/guest-frontmatter.ts). note_guests is its index, rebuilt on
+ * every save (guest-sync.ts), and is what canReadPrivateNote checks. So every
+ * change here is a frontmatter edit saved through NoteService.
+ *
+ * Who may change a note's guests: the people who manage it (canManageNote),
+ * i.e. its author or an owner/admin of its company.
  */
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { env } from 'cloudflare:workers';
 import { db } from '#lib/server/db/index.js';
-import { note, noteGuest, user } from '#lib/server/db/schema.js';
-import { sendMail } from '#lib/server/email.js';
-import { later, siteOrigin } from '#lib/server/notify.js';
-import { noteUrl } from '#lib/server/tokens.js';
+import { note, noteGuest, orgMember, user } from '#lib/server/db/schema.js';
+import { NoteService } from '#lib/server/api/services/note.js';
+import { canManageNote } from '#lib/server/org.js';
+import {
+	guestsFromContent,
+	hashEmail,
+	isEmail,
+	setGuestsInContent
+} from '#lib/helpers/guest-frontmatter.js';
 
-const EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
+const noteService = new NoteService();
 
 /** Split a pasted list ("a@x.com, b@y.com\nc@z.com") into clean, unique emails. */
 export function parseEmails(raw: string): { emails: string[]; invalid: string[] } {
@@ -21,28 +30,27 @@ export function parseEmails(raw: string): { emails: string[]; invalid: string[] 
 		.split(/[\s,;]+/)
 		.map((p) => p.trim().toLowerCase())
 		.filter(Boolean);
-	const emails = [...new Set(parts.filter((p) => EMAIL_RE.test(p)))];
-	const invalid = parts.filter((p) => !EMAIL_RE.test(p));
-	return { emails, invalid };
+	return {
+		emails: [...new Set(parts.filter(isEmail))],
+		invalid: parts.filter((p) => !isEmail(p))
+	};
 }
 
-/** The owner's live notes among these public ids. */
-async function ownedNotes(ownerId: string, publicIds: string[]) {
-	if (!publicIds.length) return [];
-	return db
-		.select({ id: note.id, publicId: note.publicId, title: note.title, orgId: note.orgId })
-		.from(note)
-		.where(
-			and(eq(note.userId, ownerId), inArray(note.publicId, publicIds), isNull(note.deletedAt))
-		);
+/** SQL filter: live notes this user manages (author, or owner/admin of the note's company). */
+function managedBy(userId: string) {
+	const adminOrgs = db
+		.select({ id: orgMember.orgId })
+		.from(orgMember)
+		.where(and(eq(orgMember.userId, userId), inArray(orgMember.role, ['owner', 'admin'])));
+	return and(isNull(note.deletedAt), or(eq(note.userId, userId), inArray(note.orgId, adminOrgs)));
 }
 
-/** Every live note the owner wrote, newest first: the page picker's list. */
-export async function pickableNotes(ownerId: string) {
+/** Every note the user manages, newest first: the page picker's list. */
+export async function pickableNotes(userId: string) {
 	return db
 		.select({ publicId: note.publicId, title: note.title, isPrivate: note.isPrivate })
 		.from(note)
-		.where(and(eq(note.userId, ownerId), isNull(note.deletedAt)))
+		.where(managedBy(userId))
 		.orderBy(desc(note.updatedAt));
 }
 
@@ -54,8 +62,8 @@ export type GuestRow = {
 	notes: { publicId: string; title: string; isPrivate: boolean }[];
 };
 
-/** All guests across the owner's notes, one row per email with the notes they can open. */
-export async function guestsForOwner(ownerId: string): Promise<GuestRow[]> {
+/** All guests across the notes the user manages, one row per email. */
+export async function guestsForOwner(userId: string): Promise<GuestRow[]> {
 	const rows = await db
 		.select({
 			email: noteGuest.email,
@@ -69,7 +77,7 @@ export async function guestsForOwner(ownerId: string): Promise<GuestRow[]> {
 		.from(noteGuest)
 		.innerJoin(note, eq(note.id, noteGuest.noteId))
 		.leftJoin(user, eq(sql`lower(${user.email})`, noteGuest.email))
-		.where(and(eq(note.userId, ownerId), isNull(note.deletedAt)))
+		.where(managedBy(userId))
 		.orderBy(noteGuest.email, note.title);
 
 	const byEmail = new Map<string, GuestRow>();
@@ -116,103 +124,83 @@ export async function sharedWithUser(email: string) {
 		.orderBy(desc(noteGuest.createdAt));
 }
 
+/** True if this user manages the note behind a public id. */
+export async function managesNote(publicId: string, userId: string | undefined | null) {
+	if (!userId) return false;
+	const [n] = await db
+		.select({ userId: note.userId, orgId: note.orgId })
+		.from(note)
+		.where(and(eq(note.publicId, publicId), isNull(note.deletedAt)))
+		.limit(1);
+	return !!n && (await canManageNote(n, userId));
+}
+
 /**
- * Give every email access to every note (the owner's only). Emails each guest
- * once, listing only the notes that are new to them. Returns how many
- * (guest, note) pairs were new.
+ * Change the guest list of each note (those the user manages), by rewriting
+ * its `mdpubs-guests` frontmatter and saving as the author. The save syncs
+ * note_guests and emails new guests. Returns notes that could not be saved
+ * (signed-and-locked, say) with the reason.
  */
-export async function addGuests(
-	owner: { id: string; email: string; name: string | null; username: string | null },
+async function editGuests(
+	userId: string,
 	publicIds: string[],
-	emails: string[]
-): Promise<number> {
-	const notes = await ownedNotes(owner.id, publicIds);
-	const self = owner.email.toLowerCase();
-	const guests = emails.filter((e) => e !== self);
-	if (!notes.length || !guests.length) return 0;
+	change: (current: string[]) => string[]
+): Promise<{ failed: { title: string; error: string }[] }> {
+	if (!publicIds.length) return { failed: [] };
+	const notes = await db
+		.select({
+			id: note.id,
+			title: note.title,
+			content: note.content,
+			authorDefaultOrg: user.defaultOrgId,
+			userId: note.userId
+		})
+		.from(note)
+		.innerJoin(user, eq(user.id, note.userId))
+		.where(and(inArray(note.publicId, publicIds), managedBy(userId)));
 
-	const inserted = await db
-		.insert(noteGuest)
-		.values(
-			notes.flatMap((n) =>
-				guests.map((email) => ({ noteId: n.id, email, invitedByUserId: owner.id }))
-			)
-		)
-		.onConflictDoNothing()
-		.returning({ noteId: noteGuest.noteId, email: noteGuest.email });
-
-	const byId = new Map(notes.map((n) => [n.id, n]));
-	const perGuest = new Map<string, typeof notes>();
-	for (const r of inserted) {
-		const n = byId.get(r.noteId);
-		if (!n) continue;
-		perGuest.set(r.email, [...(perGuest.get(r.email) ?? []), n]);
+	const failed: { title: string; error: string }[] = [];
+	for (const n of notes) {
+		const current = guestsFromContent(n.content) ?? [];
+		const next = change(current);
+		if (next.join() === current.join()) continue;
+		try {
+			// Saved as the author: updateNote is author-only, and the author's
+			// default company keeps an untagged note where it is.
+			await noteService.updateNote(
+				env.BUCKET,
+				n.id,
+				n.userId,
+				{ content: setGuestsInContent(n.content ?? '', next) },
+				n.authorDefaultOrg
+			);
+		} catch (e) {
+			failed.push({ title: n.title, error: e instanceof Error ? e.message : 'Save failed' });
+		}
 	}
-	const from = (owner.name || owner.username || owner.email).replace(/[\r\n]+/g, ' ');
-	for (const [email, list] of perGuest) {
-		later(inviteEmail(email, from, list), 'Guest invite email');
-	}
-	return inserted.length;
+	return { failed };
 }
 
-/** Take these emails off these notes (the owner's only). */
-export async function removeGuests(
-	ownerId: string,
-	publicIds: string[],
-	emails: string[]
-): Promise<void> {
-	const notes = await ownedNotes(ownerId, publicIds);
-	if (!notes.length || !emails.length) return;
-	await db.delete(noteGuest).where(
-		and(
-			inArray(
-				noteGuest.noteId,
-				notes.map((n) => n.id)
-			),
-			inArray(noteGuest.email, emails)
-		)
-	);
+export function addGuests(userId: string, publicIds: string[], emails: string[]) {
+	return editGuests(userId, publicIds, (cur) => [...new Set([...cur, ...emails])]);
 }
 
-/** Take these emails off every note the owner wrote. */
-export async function removeGuestsEverywhere(ownerId: string, emails: string[]): Promise<void> {
-	if (!emails.length) return;
-	const mine = db.select({ id: note.id }).from(note).where(eq(note.userId, ownerId));
-	await db
-		.delete(noteGuest)
-		.where(and(inArray(noteGuest.noteId, mine), inArray(noteGuest.email, emails)));
+export function removeGuests(userId: string, publicIds: string[], emails: string[]) {
+	const drop = new Set([...emails, ...emails.map(hashEmail)]);
+	return editGuests(userId, publicIds, (cur) => cur.filter((e) => !drop.has(e)));
 }
 
-const esc = (s: string) =>
-	s.replace(
-		/[&<>"']/g,
-		(ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!
+/** Take these emails off every note the user manages that has them. */
+export async function removeGuestsEverywhere(userId: string, emails: string[]) {
+	if (!emails.length) return { failed: [] };
+	const rows = await db
+		.selectDistinct({ publicId: note.publicId })
+		.from(noteGuest)
+		.innerJoin(note, eq(note.id, noteGuest.noteId))
+		.where(and(inArray(noteGuest.email, emails), managedBy(userId)));
+	return removeGuests(
+		userId,
+		rows.map((r) => r.publicId),
+		emails
 	);
-
-async function inviteEmail(
-	to: string,
-	from: string,
-	notes: { publicId: string; title: string; orgId: string | null }[]
-) {
-	const site = siteOrigin();
-	const links = await Promise.all(
-		notes.map(async (n) => ({ title: n.title || 'Untitled', url: await noteUrl(n, site) }))
-	);
-	const subject =
-		links.length === 1
-			? `${from} shared “${links[0].title}” with you`
-			: `${from} shared ${links.length} documents with you`;
-	const text = [
-		`${from} gave you access to:`,
-		'',
-		...links.map((l) => `${l.title}\n${l.url}\n`),
-		`Log in with ${to} to open ${links.length === 1 ? 'it' : 'them'}.`
-	].join('\n');
-	const html = [
-		`<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#1f2328">`,
-		`<p>${esc(from)} gave you access to:</p><ul>`,
-		...links.map((l) => `<li><a href="${esc(l.url)}">${esc(l.title)}</a></li>`),
-		`</ul><p style="color:#656d76;font-size:13px">Log in with ${esc(to)} to open ${links.length === 1 ? 'it' : 'them'}.</p></div>`
-	].join('');
-	return sendMail({ to, subject, text, html });
 }

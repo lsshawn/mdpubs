@@ -85,6 +85,11 @@ Rules:
   where, makes comments appear without a reload, and refreshes the page when
   the author saves. Off by default. Use it when several people review a doc
   together.
+- Optional: `mdpubs-guests: [ana@acme.com, ben@acme.com]` shares a private
+  document with those people. Each gets an email with the link and reads it
+  after logging in with that address. Removing an address takes access away.
+  Readers who don't manage the document see `sha256:…` in place of each
+  address; leave those entries as they are, they still stand for the guest.
 - Quote any frontmatter value that contains `: `.
 - End the frontmatter with a one-line key such as `mdpubs-sign: true`, never
   with a list. A list that is the last key is ignored.

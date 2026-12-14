@@ -1251,6 +1251,7 @@
 		noteId={data.noteId}
 		settings={data.owner.settings}
 		guests={data.owner.guests}
+		isAuthor={data.owner.isAuthor}
 		raised={!!data.signState?.enabled}
 	/>
 {/if}

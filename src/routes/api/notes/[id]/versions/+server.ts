@@ -8,6 +8,8 @@ import { resolveNoteId } from '#lib/server/api/http.js';
 import { NoteService } from '#lib/server/api/services/note.js';
 import { NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
 import { embedTokenOf, readEmbedGrant } from '#lib/server/embed.js';
+import { managesNote } from '#lib/server/guests.js';
+import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
 
 const noteService = new NoteService();
 
@@ -46,7 +48,9 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			if (limit) versions = versions.slice(0, limit);
 		}
 
-		return Response.json({ versions, count: versions.length });
+		const body = { versions, count: versions.length };
+		const manages = isAdmin || (await managesNote(event.params.id!, auth.user?.id));
+		return Response.json(manages ? body : maskGuests(body));
 	} catch (error) {
 		if (error instanceof NotFoundError || error instanceof NoteNotOwnedError) {
 			return Response.json(

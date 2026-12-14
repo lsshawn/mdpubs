@@ -7,6 +7,8 @@ import { optionalApiAuth, isAuthError } from '#lib/server/api/auth.js';
 import { resolveNoteId } from '#lib/server/api/http.js';
 import { NoteService } from '#lib/server/api/services/note.js';
 import { NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
+import { managesNote } from '#lib/server/guests.js';
+import { maskGuestText } from '#lib/helpers/guest-frontmatter.js';
 
 const noteService = new NoteService();
 
@@ -29,7 +31,8 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			? await noteService.getNoteDiffAdmin(noteId, fromVersion, toVersion)
 			: await noteService.getNoteDiff(noteId, fromVersion, toVersion, user?.id);
 
-		return text(diff);
+		const manages = isAdmin || (await managesNote(event.params.id!, user?.id));
+		return text(manages ? diff : maskGuestText(diff));
 	} catch (error) {
 		if (error instanceof NotFoundError || error instanceof NoteNotOwnedError) {
 			return Response.json(

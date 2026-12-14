@@ -35,3 +35,16 @@ test('keeps Windows line endings', () => {
 		'---\r\ntitle: x\r\nmdpubs-live: true\r\n---\r\nhi'
 	);
 });
+
+test('replaces a block list under the key with one line', () => {
+	const block =
+		'---\ntitle: x\nmdpubs-guests:\n  - a@x.com\n  - b@y.com\nmdpubs-live: true\n---\nBody';
+	assert.equal(
+		setFrontmatterKey(block, 'mdpubs-guests', '[c@z.com]'),
+		'---\ntitle: x\nmdpubs-guests: [c@z.com]\nmdpubs-live: true\n---\nBody'
+	);
+	assert.equal(
+		setFrontmatterKey(block, 'mdpubs-guests', null),
+		'---\ntitle: x\nmdpubs-live: true\n---\nBody'
+	);
+});

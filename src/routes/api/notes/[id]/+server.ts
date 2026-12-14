@@ -25,6 +25,8 @@ import { env } from 'cloudflare:workers';
 import { notifyLive } from '#lib/server/live.js';
 import { emitWebhook } from '#lib/server/webhooks.js';
 import { cachedNote, noteCacheKey, storeNote } from '#lib/server/api/note-cache.js';
+import { managesNote } from '#lib/server/guests.js';
+import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
 
 const noteService = new NoteService();
 
@@ -54,6 +56,12 @@ export async function GET(event: RequestEvent): Promise<Response> {
 		const noteId = await resolveNoteId(event.params.id);
 		if (noteId === null) return notFound();
 
+		// Guest emails in `mdpubs-guests` are hashed for anyone who can't manage
+		// the note (see guest-frontmatter.ts). Managers get the raw file, so a
+		// pull-edit-push from nvim or Claude keeps the real addresses.
+		const manages = isAdmin || !!auth.orgScope || (await managesNote(event.params.id!, user?.id));
+		const json = (data: unknown) => Response.json(manages ? data : maskGuests(data));
+
 		const parseMarkdown =
 			url.searchParams.get('parse') === 'markdown' || url.searchParams.get('format') === 'markdown';
 		const versionParam = url.searchParams.get('version');
@@ -80,14 +88,15 @@ export async function GET(event: RequestEvent): Promise<Response> {
 					noteVersion.content || '',
 					mainNote.imageMap
 				);
-				if (only === 'frontmatter') return Response.json(frontmatter);
-				return Response.json({ ...noteVersion, frontmatter, markdownBody, html });
+				if (only === 'frontmatter') return json(frontmatter);
+				return json({ ...noteVersion, frontmatter, markdownBody, html });
 			}
-			return Response.json(noteVersion);
+			return json(noteVersion);
 		}
 
 		// A public note as it is now: served from the edge cache when rendered before.
-		const cacheKey = await noteCacheKey(event.params.id!, url);
+		// Only the masked copy is cached: managers always read fresh.
+		const cacheKey = manages ? null : await noteCacheKey(event.params.id!, url);
 		if (cacheKey) {
 			const hit = await cachedNote(cacheKey);
 			if (hit) return hit;
@@ -114,10 +123,10 @@ export async function GET(event: RequestEvent): Promise<Response> {
 				note.content || '',
 				note.imageMap
 			);
-			if (only === 'frontmatter') return respond(Response.json(frontmatter));
-			return respond(Response.json({ ...note, frontmatter, markdownBody, toc, html }));
+			if (only === 'frontmatter') return respond(json(frontmatter));
+			return respond(json({ ...note, frontmatter, markdownBody, toc, html }));
 		}
-		return respond(Response.json(note));
+		return respond(json(note));
 	} catch (error) {
 		if (error instanceof NotFoundError || error instanceof NoteNotOwnedError)
 			return notFoundOrPrivate();

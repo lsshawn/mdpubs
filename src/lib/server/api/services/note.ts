@@ -352,6 +352,9 @@ export class NoteService {
 		});
 		newNote.content = finalContent;
 		newNote.imageMap = finalImageMap || null;
+		// `mdpubs-guests` frontmatter → note_guests. Lazy import: guest-sync pulls in mail.
+		const { syncGuests } = await import('#lib/server/guest-sync.js');
+		await syncGuests(newNote);
 
 		// Create first version record
 		await this.db.createNoteVersion({
@@ -699,6 +702,10 @@ export class NoteService {
 		noteUpdateData.orgId = await this.resolveOrgForContent(finalContent, userId, defaultOrgId);
 
 		const updatedNote = await this.db.updateNote(noteId, noteUpdateData);
+		if (updateData.content !== undefined) {
+			const { syncGuests } = await import('#lib/server/guest-sync.js');
+			await syncGuests(updatedNote);
+		}
 
 		// Create new version record. Skipped for autosave (see skipVersion) so the
 		// history stays a list of meaningful revisions rather than keystroke snapshots.

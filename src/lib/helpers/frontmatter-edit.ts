@@ -1,8 +1,8 @@
 /**
  * Change one frontmatter key in a markdown file without rewriting the rest of
  * it: comments, key order, quoting and the body stay as the author wrote them.
- * Only plain one-line keys (`key: value`) are handled; that is all the note
- * settings are.
+ * The new value is always one line (`key: value`, or a flow list `[a, b]`);
+ * an old block value under the key is replaced with it.
  *
  * `value` null removes the key. A new key goes last, which also keeps the rule
  * that frontmatter ends with a one-line key, never a list.
@@ -26,8 +26,11 @@ export function setFrontmatterKey(content: string, key: string, value: string | 
 		(l, i) => i > 0 && i < end && new RegExp(`^${escape(key)}\\s*:`).test(l)
 	);
 	if (at >= 0) {
-		if (line === null) lines.splice(at, 1);
-		else lines[at] = line;
+		// A block value (`key:` then `  - item` lines) goes with its key.
+		let span = 1;
+		while (at + span < end && /^(\s+\S|\s*-\s)/.test(lines[at + span])) span++;
+		if (line === null) lines.splice(at, span);
+		else lines.splice(at, span, line);
 	} else if (line !== null) {
 		lines.splice(end, 0, line);
 	}

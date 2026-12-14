@@ -11,6 +11,7 @@ import { config } from '#lib/server/api/config.js';
 import { NoteService } from '#lib/server/api/services/note.js';
 import { signService } from '#lib/server/api/services/sign.js';
 import { NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
+import { maskGuestText } from '#lib/helpers/guest-frontmatter.js';
 import { embedTokenOf, readEmbedGrant } from '#lib/server/embed.js';
 
 const noteService = new NoteService();
@@ -32,7 +33,8 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			return Response.json({ error: 'Not an HTML pub' }, { status: 404 });
 		}
 
-		const body = noteService.stripLeadingFrontmatter(note.content || '');
+		// HTML pubs can list guests in a <!-- mdpubs-guests: … --> comment.
+		const body = maskGuestText(noteService.stripLeadingFrontmatter(note.content || ''));
 		let html = noteService.rewriteHtmlAssetUrls(body, note.imageMap);
 
 		// Shown inside a markdown pub (<!-- mdpubs-embed: id -->): its scripts run,

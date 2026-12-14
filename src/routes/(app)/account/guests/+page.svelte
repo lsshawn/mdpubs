@@ -9,7 +9,7 @@
 	import Icon from '@iconify/svelte';
 	import PagePicker from './PagePicker.svelte';
 
-	let { data } = $props();
+	let { data, form } = $props();
 
 	type Picker = {
 		heading: string;
@@ -91,6 +91,9 @@
 <svelte:head><title>Guests · MdPubs</title></svelte:head>
 
 <div class="mx-auto w-full max-w-4xl px-4 py-6">
+	{#if form?.error}
+		<div role="alert" class="mb-4 alert alert-error alert-soft">{form.error}</div>
+	{/if}
 	{#if open}
 		<!-- One guest -->
 		<a href="?" class="btn mb-4 btn-ghost btn-sm" data-sveltekit-noscroll>
@@ -165,7 +168,8 @@
 			<div>
 				<h1 class="text-2xl font-semibold">Guests</h1>
 				<p class="text-sm text-base-content/60">
-					People you shared pages with by email, and what each one can open.
+					People you shared pages with by email, and what each one can open. Each page keeps its
+					list in <code>mdpubs-guests</code> frontmatter.
 				</p>
 			</div>
 			<button type="button" class="btn btn-sm btn-primary" onclick={invite}>

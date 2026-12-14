@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers';
 import { and, eq, isNull } from 'drizzle-orm';
 import { config } from '#lib/config.js';
 import { db } from '#lib/server/db/index.js';
-import { note as noteTable } from '#lib/server/db/schema.js';
+import { note as noteTable, user as userTable } from '#lib/server/db/schema.js';
 import { isCustomDomainHost } from '#lib/server/host.js';
 import { canManageNote, canReadPrivateNote } from '#lib/server/org.js';
 import { plainTitle, warmOgImage } from '#lib/server/og.js';
@@ -195,11 +195,13 @@ export const load: PageServerLoad = async ({ params, fetch, url, locals, setHead
 						mode: 'reading'
 					});
 
-		// The gear menu: only the note's own author, on the markdown view.
-		const isOwner = !!locals.user && note?.userId === locals.user.id && !isHtml && !showDiffs;
-		const guests = isOwner ? await guestsForNote(note.id) : [];
-		const owner = isOwner
+		// The gear menu: whoever manages the note (its author, or an owner/admin
+		// of its company), on the markdown view. Edit and delete stay author-only.
+		const showGear = canManage && !isHtml && !showDiffs;
+		const guests = showGear ? await guestsForNote(note.id) : [];
+		const owner = showGear
 			? {
+					isAuthor: note.userId === locals.user?.id,
 					guests,
 					settings: Object.fromEntries(
 						NOTE_SETTINGS.map((s) => [
@@ -247,14 +249,21 @@ export const load: PageServerLoad = async ({ params, fetch, url, locals, setHead
 
 const noteService = new NoteService();
 
-/** The author's own note, or a failed action. */
-async function ownNote(id: string, userId: string | undefined) {
+/** The note behind this page if the user manages it (author, or company owner/admin). */
+async function managedNote(id: string, userId: string | undefined) {
 	if (!userId) return null;
 	const [row] = await db
-		.select({ id: noteTable.id, userId: noteTable.userId, content: noteTable.content })
+		.select({
+			id: noteTable.id,
+			userId: noteTable.userId,
+			orgId: noteTable.orgId,
+			content: noteTable.content,
+			authorDefaultOrg: userTable.defaultOrgId
+		})
 		.from(noteTable)
+		.innerJoin(userTable, eq(userTable.id, noteTable.userId))
 		.where(and(eq(noteTable.publicId, id), isNull(noteTable.deletedAt)));
-	return row && row.userId === userId ? row : null;
+	return row && (await canManageNote(row, userId)) ? row : null;
 }
 
 export const actions: Actions = {
@@ -264,7 +273,7 @@ export const actions: Actions = {
 		const setting = NOTE_SETTINGS.find((s) => s.id === form.get('id'));
 		if (!setting) return fail(400, { error: 'Unknown setting' });
 		const on = form.get('on') === 'true';
-		const note = await ownNote(params.id, locals.user?.id);
+		const note = await managedNote(params.id, locals.user?.id);
 		if (!note) return fail(404, { error: 'Not your note' });
 
 		const content = setFrontmatterKey(
@@ -274,12 +283,14 @@ export const actions: Actions = {
 		);
 		if (content === note.content) return { ok: true };
 		try {
+			// Saved as the author (updateNote is author-only); their default
+			// company keeps an untagged note where it is.
 			const updated = await noteService.updateNote(
 				env.BUCKET,
 				note.id,
-				locals.user!.id,
+				note.userId,
 				{ content },
-				locals.user!.defaultOrgId
+				note.authorDefaultOrg
 			);
 			notifyLive(params.id, updated.content, {
 				t: 'note',
@@ -295,29 +306,31 @@ export const actions: Actions = {
 		return { ok: true };
 	},
 
-	/** Share this note with guests by email (comma or newline separated). */
+	/** Share this note with guests by email: writes `mdpubs-guests` frontmatter. */
 	addGuest: async ({ params, request, locals }) => {
-		const note = await ownNote(params.id, locals.user?.id);
-		if (!note) return fail(404, { error: 'Not your note' });
+		if (!(await managedNote(params.id, locals.user?.id)))
+			return fail(404, { error: 'Not your note' });
 		const { emails, invalid } = parseEmails(String((await request.formData()).get('emails') ?? ''));
 		if (invalid.length) return fail(400, { error: `Not an email: ${invalid.join(', ')}` });
 		if (!emails.length) return fail(400, { error: 'Add an email' });
-		await addGuests(locals.user!, [params.id], emails);
+		const { failed } = await addGuests(locals.user!.id, [params.id], emails);
+		if (failed.length) return fail(409, { error: failed[0].error });
 		return { ok: true };
 	},
 
 	removeGuest: async ({ params, request, locals }) => {
-		const note = await ownNote(params.id, locals.user?.id);
-		if (!note) return fail(404, { error: 'Not your note' });
+		if (!(await managedNote(params.id, locals.user?.id)))
+			return fail(404, { error: 'Not your note' });
 		const email = String((await request.formData()).get('email') ?? '').toLowerCase();
-		await removeGuests(locals.user!.id, [params.id], [email]);
+		const { failed } = await removeGuests(locals.user!.id, [params.id], [email]);
+		if (failed.length) return fail(409, { error: failed[0].error });
 		return { ok: true };
 	},
 
 	/** Soft delete, like the notes list does: the row and its versions stay. */
 	delete: async ({ params, locals }) => {
-		const note = await ownNote(params.id, locals.user?.id);
-		if (!note) return fail(404, { error: 'Not your note' });
+		const note = await managedNote(params.id, locals.user?.id);
+		if (!note || note.userId !== locals.user!.id) return fail(404, { error: 'Not your note' });
 		await noteService.deleteNote(env.BUCKET, note.id, locals.user!.id);
 		redirect(303, '/notes');
 	}

@@ -23,6 +23,14 @@ async function read(request: Request) {
 	return { emails, invalid, notes };
 }
 
+/** Signed notes refuse frontmatter edits that touch signing; say which ones. */
+function done({ failed }: { failed: { title: string; error: string }[] }) {
+	if (!failed.length) return { ok: true };
+	return fail(409, {
+		error: failed.map((f) => `${f.title || 'Untitled'}: ${f.error}`).join(' · ')
+	});
+}
+
 export const actions: Actions = {
 	add: async ({ locals, request }) => {
 		if (!locals.user) return fail(401);
@@ -30,20 +38,17 @@ export const actions: Actions = {
 		if (invalid.length) return fail(400, { error: `Not an email: ${invalid.join(', ')}` });
 		if (!emails.length) return fail(400, { error: 'Add an email' });
 		if (!notes.length) return fail(400, { error: 'Pick at least one page' });
-		const added = await addGuests(locals.user, notes, emails);
-		return { ok: true, added };
+		return done(await addGuests(locals.user.id, notes, emails));
 	},
 	remove: async ({ locals, request }) => {
 		if (!locals.user) return fail(401);
 		const { emails, notes } = await read(request);
 		if (!notes.length) return fail(400, { error: 'Pick at least one page' });
-		await removeGuests(locals.user.id, notes, emails);
-		return { ok: true };
+		return done(await removeGuests(locals.user.id, notes, emails));
 	},
 	revoke: async ({ locals, request }) => {
 		if (!locals.user) return fail(401);
 		const { emails } = await read(request);
-		await removeGuestsEverywhere(locals.user.id, emails);
-		return { ok: true };
+		return done(await removeGuestsEverywhere(locals.user.id, emails));
 	}
 };

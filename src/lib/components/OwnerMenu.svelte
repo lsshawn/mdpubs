@@ -16,11 +16,14 @@
 		noteId,
 		settings,
 		guests,
+		isAuthor = true,
 		raised = false
 	}: {
 		noteId: string;
 		/** Who the author shared this note with. */
 		guests: { email: string; name: string | null }[];
+		/** A company owner/admin who didn't write it gets settings and Share, not Edit/Delete. */
+		isAuthor?: boolean;
 		/** Which settings are on now, by id. */
 		settings: Record<string, boolean>;
 		/** Sit higher: the signing button has the corner. */
@@ -68,13 +71,15 @@
 			aria-label="Note settings"
 			transition:fade={{ duration: 100 }}
 		>
-			<a
-				href={resolve('/(app)/notes/[id]/edit', { id: noteId })}
-				class="flex items-center gap-2 rounded-field px-3 py-2 text-sm font-medium hover:bg-base-200"
-				role="menuitem"
-			>
-				<Pencil size={16} /> Edit
-			</a>
+			{#if isAuthor}
+				<a
+					href={resolve('/(app)/notes/[id]/edit', { id: noteId })}
+					class="flex items-center gap-2 rounded-field px-3 py-2 text-sm font-medium hover:bg-base-200"
+					role="menuitem"
+				>
+					<Pencil size={16} /> Edit
+				</a>
+			{/if}
 			<button
 				type="button"
 				class="flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-left text-sm font-medium hover:bg-base-200"
@@ -131,34 +136,36 @@
 				</form>
 			{/each}
 
-			<div class="my-1 border-t border-base-200"></div>
+			{#if isAuthor}
+				<div class="my-1 border-t border-base-200"></div>
 
-			<form
-				method="POST"
-				action="?/delete"
-				use:enhance={({ cancel }) => {
-					if (!confirmDelete) {
-						confirmDelete = true;
-						cancel();
-						return;
-					}
-					return async ({ result, update }) => {
-						if (result.type === 'failure') {
-							message = String(result.data?.error ?? 'Could not delete it');
+				<form
+					method="POST"
+					action="?/delete"
+					use:enhance={({ cancel }) => {
+						if (!confirmDelete) {
+							confirmDelete = true;
+							cancel();
+							return;
 						}
-						await update();
-					};
-				}}
-			>
-				<button
-					type="submit"
-					role="menuitem"
-					class="flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-left text-sm font-medium text-error hover:bg-error/10"
+						return async ({ result, update }) => {
+							if (result.type === 'failure') {
+								message = String(result.data?.error ?? 'Could not delete it');
+							}
+							await update();
+						};
+					}}
 				>
-					<Trash2 size={16} />
-					{confirmDelete ? 'Click again to delete' : 'Delete'}
-				</button>
-			</form>
+					<button
+						type="submit"
+						role="menuitem"
+						class="flex w-full cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-left text-sm font-medium text-error hover:bg-error/10"
+					>
+						<Trash2 size={16} />
+						{confirmDelete ? 'Click again to delete' : 'Delete'}
+					</button>
+				</form>
+			{/if}
 
 			{#if message}
 				<p class="px-3 pt-1 pb-2 text-xs text-error" role="alert">{message}</p>
