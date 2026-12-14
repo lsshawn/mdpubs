@@ -1158,6 +1158,14 @@
 									{#if live}
 										<LivePresence room={live} {sectionTitle} onjump={jumpToPerson} />
 									{/if}
+									{#if data.owner}
+										<OwnerMenu
+											noteId={data.noteId}
+											settings={data.owner.settings}
+											guests={data.owner.guests}
+											isAuthor={data.owner.isAuthor}
+										/>
+									{/if}
 									<PrintMenu
 										bind:settings={printSettings}
 										hasToc={note?.toc?.length > 0}
@@ -1244,16 +1252,6 @@
 			{/if}
 		{/if}
 	</div>
-{/if}
-
-{#if data.owner}
-	<OwnerMenu
-		noteId={data.noteId}
-		settings={data.owner.settings}
-		guests={data.owner.guests}
-		isAuthor={data.owner.isAuthor}
-		raised={!!data.signState?.enabled}
-	/>
 {/if}
 
 <!-- Signing for markdown pubs: the HTML-pub branch has its own control in the
