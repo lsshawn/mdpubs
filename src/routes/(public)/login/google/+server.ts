@@ -23,6 +23,19 @@ export function GET(event: RequestEvent): Response {
 		sameSite: 'lax'
 	});
 
+	// Carry the post-login destination across the OAuth round-trip, as GitHub's
+	// login does. Only same-site absolute paths are stored.
+	const redirectTo = event.url.searchParams.get('redirectTo');
+	if (redirectTo && redirectTo.startsWith('/') && !redirectTo.startsWith('//')) {
+		event.cookies.set('google_oauth_redirect', redirectTo, {
+			httpOnly: true,
+			maxAge: 60 * 10,
+			secure: import.meta.env.PROD,
+			path: '/',
+			sameSite: 'lax'
+		});
+	}
+
 	return new Response(null, {
 		status: 302,
 		headers: {

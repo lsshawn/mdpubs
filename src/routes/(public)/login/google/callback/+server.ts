@@ -41,6 +41,14 @@ export async function GET(event: RequestEvent): Promise<Response> {
 	const picture = claimsParser.getString('picture');
 	const email = claimsParser.getString('email');
 
+	// Destination set when login started (see /login/google), re-validated here.
+	const storedRedirect = event.cookies.get('google_oauth_redirect') ?? null;
+	const redirectTo =
+		storedRedirect && storedRedirect.startsWith('/') && !storedRedirect.startsWith('//')
+			? storedRedirect
+			: '/';
+	event.cookies.delete('google_oauth_redirect', { path: '/' });
+
 	const existingUser = await getUserFromGoogleId(googleId);
 	if (existingUser) {
 		const session = await createSession(existingUser.id);
@@ -48,7 +56,7 @@ export async function GET(event: RequestEvent): Promise<Response> {
 		return new Response(null, {
 			status: 302,
 			headers: {
-				Location: '/'
+				Location: redirectTo
 			}
 		});
 	}
@@ -59,7 +67,7 @@ export async function GET(event: RequestEvent): Promise<Response> {
 	return new Response(null, {
 		status: 302,
 		headers: {
-			Location: '/'
+			Location: redirectTo
 		}
 	});
 }
