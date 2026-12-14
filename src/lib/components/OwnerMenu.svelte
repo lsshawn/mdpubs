@@ -17,11 +17,14 @@
 		noteId,
 		settings,
 		guests,
+		known,
 		isAuthor = true
 	}: {
 		noteId: string;
 		/** Who the author shared this note with. */
 		guests: { email: string; name: string | null }[];
+		/** Guests already on the user's other notes, offered while typing. */
+		known: { email: string; name: string | null }[];
 		/** A company owner/admin who didn't write it gets settings and Share, not Edit/Delete. */
 		isAuthor?: boolean;
 		/** Which settings are on now, by id. */
@@ -191,7 +194,12 @@
 	{/if}
 
 	{#if sharing}
-		<ShareDialog {guests} isPrivate={!!settings.private} onclose={() => (sharing = false)} />
+		<ShareDialog
+			{guests}
+			{known}
+			isPrivate={!!settings.private}
+			onclose={() => (sharing = false)}
+		/>
 	{/if}
 
 	<button

@@ -241,6 +241,8 @@ export const noteGuest = sqliteTable(
 			.references(() => note.id, { onDelete: 'cascade' }),
 		// Lowercased at every write site so the read check can match exactly.
 		email: text('email').notNull(),
+		// From `Name <email>` in the frontmatter; null for a bare email.
+		name: text('name'),
 		invitedByUserId: text('invited_by_user_id').references(() => user.id, {
 			onDelete: 'set null'
 		}),

@@ -1,10 +1,11 @@
 <script lang="ts">
 	/**
 	 * A dialog to pick pages, then add or remove guests on them. Used for the
-	 * invite form (with an email field), the bulk bar and one guest's page.
+	 * invite form (with name + email rows), the bulk bar and one guest's page.
 	 */
 	import { enhance } from '$app/forms';
 	import Icon from '@iconify/svelte';
+	import GuestInputs, { blankGuest } from '#lib/components/GuestInputs.svelte';
 
 	type Page = { publicId: string; title: string; isPrivate: boolean | null };
 
@@ -15,6 +16,7 @@
 		pages,
 		emails = [],
 		askEmails = false,
+		suggestions = [],
 		danger = false,
 		onclose
 	}: {
@@ -25,6 +27,8 @@
 		/** Guests this applies to. Empty with askEmails: typed into the form. */
 		emails?: string[];
 		askEmails?: boolean;
+		/** Existing guests, offered while typing a name or email. */
+		suggestions?: { email: string; name: string | null }[];
 		danger?: boolean;
 		onclose: () => void;
 	} = $props();
@@ -32,7 +36,9 @@
 	let dialog: HTMLDialogElement | undefined = $state();
 	let query = $state('');
 	let picked = $state<string[]>([]);
-	let typed = $state('');
+	let rows = $state([blankGuest()]);
+	let notify = $state(true);
+	let typed = $derived(rows.some((r) => r.email.trim()));
 	let busy = $state(false);
 	let message = $state<string | null>(null);
 
@@ -89,17 +95,10 @@
 		</div>
 
 		{#if askEmails}
-			<label class="mb-3 block">
-				<span class="mb-1 block text-sm font-medium">Guest emails</span>
-				<input
-					name="emails"
-					type="text"
-					class="input w-full"
-					placeholder="ana@acme.com, ben@acme.com"
-					autocomplete="off"
-					bind:value={typed}
-				/>
-			</label>
+			<div class="mb-3">
+				<span class="mb-1 block text-sm font-medium">Guests</span>
+				<GuestInputs bind:rows bind:notify {suggestions} />
+			</div>
 		{/if}
 		{#each emails as e (e)}
 			<input type="hidden" name="emails" value={e} />
@@ -139,6 +138,14 @@
 			{/each}
 		</ul>
 
+		{#if action === '?/add' && !askEmails}
+			<label class="mt-3 flex cursor-pointer items-center gap-2 text-sm">
+				<input type="checkbox" class="checkbox checkbox-sm" bind:checked={notify} />
+				Email them a link
+			</label>
+			{#if notify}<input type="hidden" name="notify" value="1" />{/if}
+		{/if}
+
 		{#if message}
 			<p class="mt-2 text-xs text-error" role="alert">{message}</p>
 		{/if}
@@ -148,7 +155,7 @@
 			<button
 				type="submit"
 				class="btn {danger ? 'btn-error' : 'btn-primary'}"
-				disabled={busy || !picked.length || (askEmails && !typed.trim())}
+				disabled={busy || !picked.length || (askEmails && !typed)}
 			>
 				{#if busy}<span class="loading loading-xs loading-spinner"></span>{/if}
 				{submitLabel}{picked.length ? ` (${picked.length})` : ''}

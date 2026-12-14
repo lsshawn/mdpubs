@@ -5,31 +5,28 @@ import {
 	hashEmail,
 	maskGuests,
 	maskGuestText,
-	setGuestsInContent
+	setGuestsInContent,
+	splitGuestText
 } from './guest-frontmatter.ts';
+
+const emails = (c: string) => guestsFromContent(c)?.map((g) => g.email) ?? null;
 
 const doc =
 	'---\ntitle: x\nmdpubs-guests: [Ana@acme.com, ben@acme.com]\n---\nMail me at me@site.com';
 
 test('reads a flow list, a block list and a comma string', () => {
-	assert.deepEqual(guestsFromContent(doc), ['ana@acme.com', 'ben@acme.com']);
-	assert.deepEqual(guestsFromContent('---\nmdpubs-guests:\n  - a@x.com\n  - b@y.com\n---\n'), [
+	assert.deepEqual(emails(doc), ['ana@acme.com', 'ben@acme.com']);
+	assert.deepEqual(emails('---\nmdpubs-guests:\n  - a@x.com\n  - b@y.com\n---\n'), [
 		'a@x.com',
 		'b@y.com'
 	]);
-	assert.deepEqual(guestsFromContent('---\nmdpubs-guests: a@x.com, b@y.com\n---\n'), [
-		'a@x.com',
-		'b@y.com'
-	]);
+	assert.deepEqual(emails('---\nmdpubs-guests: a@x.com, b@y.com\n---\n'), ['a@x.com', 'b@y.com']);
 	assert.equal(guestsFromContent('---\ntitle: x\n---\n'), null);
 });
 
 test('keeps hashes, drops junk', () => {
 	const h = hashEmail('a@x.com');
-	assert.deepEqual(guestsFromContent(`---\nmdpubs-guests: [${h}, nope, b@y.com]\n---\n`), [
-		h,
-		'b@y.com'
-	]);
+	assert.deepEqual(emails(`---\nmdpubs-guests: [${h}, nope, b@y.com]\n---\n`), [h, 'b@y.com']);
 });
 
 test('hash is stable and case-blind', () => {
@@ -38,7 +35,10 @@ test('hash is stable and case-blind', () => {
 });
 
 test('writes one line, removes the key when empty', () => {
-	assert.match(setGuestsInContent(doc, ['c@z.com']), /mdpubs-guests: \[c@z.com\]\n---/);
+	assert.match(
+		setGuestsInContent(doc, [{ email: 'c@z.com', name: null }]),
+		/mdpubs-guests: \[c@z.com\]\n---/
+	);
 	assert.doesNotMatch(setGuestsInContent(doc, []), /mdpubs-guests/);
 });
 
@@ -65,4 +65,30 @@ test('masks a whole note response', () => {
 	});
 	assert.doesNotMatch(JSON.stringify(res), /acme\.com/);
 	assert.equal(res.frontmatter['mdpubs-guests'][0], hashEmail('ana@acme.com'));
+});
+
+test('names round-trip and are masked with the email', () => {
+	const out = setGuestsInContent(doc, [
+		{ email: 'ana@acme.com', name: 'Ana Lee' },
+		{ email: 'b@y.com', name: null }
+	]);
+	assert.match(out, /mdpubs-guests: \["Ana Lee <ana@acme.com>", b@y.com\]/);
+	assert.deepEqual(guestsFromContent(out), [
+		{ email: 'ana@acme.com', name: 'Ana Lee' },
+		{ email: 'b@y.com', name: null }
+	]);
+	const masked = maskGuestText(out);
+	assert.doesNotMatch(masked, /Ana|acme|b@y/);
+	const res = maskGuests({ fm: { 'mdpubs-guests': ['Ana Lee <ana@acme.com>'] } });
+	assert.equal(res.fm['mdpubs-guests'][0], hashEmail('ana@acme.com'));
+	assert.doesNotMatch(maskGuestText('---\nmdpubs-guests:\n  - Ana Lee <a@x.com>\n---'), /Ana/);
+});
+
+test('splits pasted text without breaking names', () => {
+	assert.deepEqual(splitGuestText('Ana Lee <a@x.com>, b@y.com c@z.com\nd@w.com'), [
+		'Ana Lee <a@x.com>',
+		'b@y.com',
+		'c@z.com',
+		'd@w.com'
+	]);
 });

@@ -1163,6 +1163,7 @@
 											noteId={data.noteId}
 											settings={data.owner.settings}
 											guests={data.owner.guests}
+											known={data.owner.known}
 											isAuthor={data.owner.isAuthor}
 										/>
 									{/if}

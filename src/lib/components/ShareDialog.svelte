@@ -7,19 +7,24 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { X, UserPlus } from 'lucide-svelte';
+	import GuestInputs, { blankGuest } from './GuestInputs.svelte';
 
 	let {
 		guests,
+		known,
 		isPrivate,
 		onclose
 	}: {
 		guests: { email: string; name: string | null }[];
+		known: { email: string; name: string | null }[];
 		isPrivate: boolean;
 		onclose: () => void;
 	} = $props();
 
 	let dialog: HTMLDialogElement | undefined = $state();
-	let emails = $state('');
+	let rows = $state([blankGuest()]);
+	let notify = $state(true);
+	let typed = $derived(rows.some((r) => r.email.trim()));
 	let busy = $state(false);
 	let message = $state<string | null>(null);
 
@@ -52,7 +57,7 @@
 		<form
 			method="POST"
 			action="?/addGuest"
-			class="flex gap-2"
+			class="flex flex-col gap-2"
 			use:enhance={() => {
 				busy = true;
 				message = null;
@@ -62,24 +67,21 @@
 						message = String(result.data?.error ?? 'Could not add them');
 						return;
 					}
-					emails = '';
+					rows = [blankGuest()];
 					await update({ reset: false, invalidateAll: true });
 				};
 			}}
 		>
-			<input
-				name="emails"
-				type="text"
-				class="input input-sm flex-1"
-				placeholder="Emails, comma separated"
-				autocomplete="off"
-				bind:value={emails}
+			<GuestInputs
+				bind:rows
+				bind:notify
+				suggestions={known.filter((k) => !guests.some((g) => g.email === k.email))}
 			/>
-			<button type="submit" class="btn btn-sm btn-primary" disabled={busy || !emails.trim()}>
+			<button type="submit" class="btn self-end btn-sm btn-primary" disabled={busy || !typed}>
 				{#if busy}<span class="loading loading-xs loading-spinner"></span>{:else}<UserPlus
 						size={16}
 					/>{/if}
-				Invite
+				{notify ? 'Invite' : 'Add'}
 			</button>
 		</form>
 		{#if message}
@@ -88,9 +90,9 @@
 
 		<p class="mt-2 text-xs text-base-content/60">
 			{#if isPrivate}
-				Guests can read this note after logging in with their email. We email them the link. The
-				list is saved as <code>mdpubs-guests</code> in the note's frontmatter; readers see the emails
-				hashed.
+				Guests can read this note after logging in with their email. The list is saved as <code
+					>mdpubs-guests</code
+				> in the note's frontmatter; readers see the emails hashed.
 			{:else}
 				This note is public, so anyone with the link can read it. Guests keep access if you make it
 				private.

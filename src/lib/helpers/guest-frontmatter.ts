@@ -1,15 +1,15 @@
 /**
  * `mdpubs-guests` frontmatter: who a note is shared with, by email.
  *
- *   mdpubs-guests: [ana@acme.com, ben@acme.com]
+ *   mdpubs-guests: ["Ana Lee <ana@acme.com>", ben@acme.com]
  *
  * The frontmatter is where the guest list lives, so Claude, the API and nvim
  * can edit it like any other setting. note_guests in the DB is an index of it,
  * rebuilt on every save (src/lib/server/guest-sync.ts).
  *
  * Readers who can't manage the note never see the emails: every response that
- * carries note content runs through maskGuests, which swaps each address under
- * the key for `sha256:<16 hex>`. Saving a masked list back keeps the guests
+ * carries note content runs through maskGuests, which swaps each entry under the
+ * key (name and address) for `sha256:<16 hex>`. Saving a masked list back keeps the guests
  * whose hash matches (see guest-sync), so a round trip loses nobody.
  */
 import matter from 'gray-matter';
@@ -30,12 +30,60 @@ export function hashEmail(email: string): string {
 	return `sha256:${encodeHexLowerCase(bytes).slice(0, 16)}`;
 }
 
+export type Guest = {
+	/** Lowercased email, or a `sha256:…` stand-in from a masked copy. */
+	email: string;
+	/** What the sharer calls them; shown before their account name. */
+	name: string | null;
+};
+
+const NAME_JUNK = /["'\\<>[\]{},;:\r\n]+/g;
+const cleanName = (s: string) =>
+	s.replace(NAME_JUNK, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || null;
+
+/** One entry: `ana@acme.com`, `Ana Lee <ana@acme.com>` or a hash. Null when it is none of those. */
+export function parseGuest(raw: string, name?: string | null): Guest | null {
+	const s = String(raw ?? '').trim();
+	const named = s.match(/^(.*?)\s*<([^<>]+)>$/);
+	const email = (named ? named[2] : s).trim().toLowerCase();
+	if (!isEmail(email) && !isGuestHash(email)) return null;
+	return { email, name: cleanName(name ?? (named ? named[1] : '')) };
+}
+
+/** How an entry is written back: `"Ana Lee <ana@acme.com>"` or the bare email. */
+export function formatGuest(g: Guest): string {
+	const name = g.name && cleanName(g.name);
+	return name ? `"${name} <${g.email}>"` : g.email;
+}
+
 /**
- * The guest entries in a note's frontmatter, lowercased: emails and any
- * hashes left by a masked copy. Accepts a list or a comma string. Null when
- * the key is absent.
+ * Split typed or pasted text into entries: commas, semicolons and new lines
+ * always split; spaces split only between bare emails, so a name stays whole.
  */
-export function guestsFromContent(content: string | null | undefined): string[] | null {
+export function splitGuestText(text: string): string[] {
+	return String(text ?? '')
+		.split(/[,;\n]+/)
+		.flatMap((p) => (p.includes('<') ? [p] : p.split(/\s+/)))
+		.map((p) => p.trim())
+		.filter(Boolean);
+}
+
+/** Merge lists by email; a later entry's name wins when it has one. */
+export function mergeGuests(...lists: Guest[][]): Guest[] {
+	const out = new Map<string, Guest>();
+	for (const g of lists.flat()) {
+		const had = out.get(g.email);
+		out.set(g.email, { email: g.email, name: g.name ?? had?.name ?? null });
+	}
+	return [...out.values()];
+}
+
+/**
+ * The guests in a note's frontmatter: emails (with names) and any hashes left
+ * by a masked copy. Accepts a list or a comma string. Null when the key is
+ * absent.
+ */
+export function guestsFromContent(content: string | null | undefined): Guest[] | null {
 	let data: Record<string, unknown>;
 	try {
 		data = matter(content || '').data ?? {};
@@ -44,27 +92,30 @@ export function guestsFromContent(content: string | null | undefined): string[] 
 	}
 	if (!(GUESTS_KEY in data)) return null;
 	const raw = data[GUESTS_KEY];
-	const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[,;\s]+/) : [];
-	const out = list
-		.map((v) =>
-			String(v ?? '')
-				.trim()
-				.toLowerCase()
-		)
-		.filter((v) => isEmail(v) || isGuestHash(v));
-	return [...new Set(out)];
+	const list = Array.isArray(raw)
+		? raw.map((v) => String(v ?? ''))
+		: typeof raw === 'string'
+			? splitGuestText(raw)
+			: [];
+	return mergeGuests(list.map((v) => parseGuest(v)).filter((g): g is Guest => !!g));
 }
 
 /** Write the guest list as one frontmatter line; an empty list removes the key. */
-export function setGuestsInContent(content: string, entries: string[]): string {
-	const list = [...new Set(entries.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+export function setGuestsInContent(content: string, guests: Guest[]): string {
+	const list = mergeGuests(guests).map(formatGuest);
 	return setFrontmatterKey(content, GUESTS_KEY, list.length ? `[${list.join(', ')}]` : null);
 }
 
 const KEY_LINE = new RegExp(`${GUESTS_KEY}\\s*:`);
 // A block-list item or indented line under the key, also inside a diff (+/-/space prefix).
 const CONTINUATION = /^[+\- ]?(\s{2,}\S|\s*-\s)/;
-const hashAll = (s: string) => s.replace(EMAIL_RE, (m) => hashEmail(m));
+// `Ana Lee <ana@acme.com>`: the name goes too, not just the address.
+const NAMED_RE = new RegExp(
+	`(?:[\\p{L}\\p{N}][^,\\[\\]"'<>:\\n]*?\\s*)?<(${EMAIL_RE.source})>`,
+	'gu'
+);
+const hashAll = (s: string) =>
+	s.replace(NAMED_RE, (_, m) => hashEmail(m)).replace(EMAIL_RE, (m) => hashEmail(m));
 
 /**
  * Hash the emails on `mdpubs-guests` lines of a text: a note body, an HTML

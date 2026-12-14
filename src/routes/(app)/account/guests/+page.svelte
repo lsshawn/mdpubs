@@ -307,5 +307,5 @@
 </div>
 
 {#if picker}
-	<PagePicker {...picker} onclose={() => (picker = null)} />
+	<PagePicker {...picker} suggestions={data.guests} onclose={() => (picker = null)} />
 {/if}

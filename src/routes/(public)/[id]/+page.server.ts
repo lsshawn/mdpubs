@@ -15,7 +15,13 @@ import { NoteService } from '#lib/server/api/services/note.js';
 import { NoteLockedError } from '#lib/server/api/db.js';
 import { setFrontmatterKey } from '#lib/helpers/frontmatter-edit.js';
 import { NOTE_SETTINGS, settingById, settingOn } from '#lib/helpers/note-settings.js';
-import { addGuests, guestsForNote, parseEmails, removeGuests } from '#lib/server/guests.js';
+import {
+	addGuests,
+	guestsForNote,
+	guestsFromForm,
+	knownGuests,
+	removeGuests
+} from '#lib/server/guests.js';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -198,11 +204,14 @@ export const load: PageServerLoad = async ({ params, fetch, url, locals, setHead
 		// The gear menu: whoever manages the note (its author, or an owner/admin
 		// of its company), on the markdown view. Edit and delete stay author-only.
 		const showGear = canManage && !isHtml && !showDiffs;
-		const guests = showGear ? await guestsForNote(note.id) : [];
+		const [guests, known] = showGear
+			? await Promise.all([guestsForNote(note.id), knownGuests(locals.user!.id)])
+			: [[], []];
 		const owner = showGear
 			? {
 					isAuthor: note.userId === locals.user?.id,
 					guests,
+					known,
 					settings: Object.fromEntries(
 						NOTE_SETTINGS.map((s) => [
 							s.id,
@@ -310,10 +319,12 @@ export const actions: Actions = {
 	addGuest: async ({ params, request, locals }) => {
 		if (!(await managedNote(params.id, locals.user?.id)))
 			return fail(404, { error: 'Not your note' });
-		const { emails, invalid } = parseEmails(String((await request.formData()).get('emails') ?? ''));
+		const form = await request.formData();
+		const { guests, invalid } = guestsFromForm(form);
 		if (invalid.length) return fail(400, { error: `Not an email: ${invalid.join(', ')}` });
-		if (!emails.length) return fail(400, { error: 'Add an email' });
-		const { failed } = await addGuests(locals.user!.id, [params.id], emails);
+		if (!guests.length) return fail(400, { error: 'Add an email' });
+		const notify = form.get('notify') === '1';
+		const { failed } = await addGuests(locals.user!.id, [params.id], guests, notify);
 		if (failed.length) return fail(409, { error: failed[0].error });
 		return { ok: true };
 	},

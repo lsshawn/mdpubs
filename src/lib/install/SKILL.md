@@ -85,8 +85,8 @@ Rules:
   where, makes comments appear without a reload, and refreshes the page when
   the author saves. Off by default. Use it when several people review a doc
   together.
-- Optional: `mdpubs-guests: [ana@acme.com, ben@acme.com]` shares a private
-  document with those people. Each gets an email with the link and reads it
+- Optional: `mdpubs-guests: ["Ana Lee <ana@acme.com>", ben@acme.com]` shares
+  a private document with those people; the name is optional. Each gets an email with the link and reads it
   after logging in with that address. Removing an address takes access away.
   Readers who don't manage the document see `sha256:…` in place of each
   address; leave those entries as they are, they still stand for the guest.

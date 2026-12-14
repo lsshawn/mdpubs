@@ -18,22 +18,37 @@ import { canManageNote } from '#lib/server/org.js';
 import {
 	guestsFromContent,
 	hashEmail,
-	isEmail,
-	setGuestsInContent
+	mergeGuests,
+	parseGuest,
+	setGuestsInContent,
+	splitGuestText,
+	type Guest
 } from '#lib/helpers/guest-frontmatter.js';
 
 const noteService = new NoteService();
 
-/** Split a pasted list ("a@x.com, b@y.com\nc@z.com") into clean, unique emails. */
-export function parseEmails(raw: string): { emails: string[]; invalid: string[] } {
-	const parts = raw
-		.split(/[\s,;]+/)
-		.map((p) => p.trim().toLowerCase())
-		.filter(Boolean);
-	return {
-		emails: [...new Set(parts.filter(isEmail))],
-		invalid: parts.filter((p) => !isEmail(p))
+/**
+ * Read guests from a form. `email` fields pair with `name` fields by position;
+ * an email field may also hold a pasted list or `Name <email>` entries.
+ * `emails` fields are bare addresses (guests already on a list).
+ */
+export function guestsFromForm(form: FormData): { guests: Guest[]; invalid: string[] } {
+	const names = form.getAll('name').map(String);
+	const guests: Guest[] = [];
+	const invalid: string[] = [];
+	const take = (raw: string, name?: string) => {
+		const g = parseGuest(raw, name);
+		if (g && !g.email.startsWith('sha256:')) guests.push(g);
+		else invalid.push(raw);
 	};
+	form.getAll('email').forEach((v, i) => {
+		const parts = splitGuestText(String(v));
+		const name = names[i]?.trim() || undefined;
+		if (parts.length === 1) take(parts[0], name);
+		else parts.forEach((p) => take(p));
+	});
+	for (const v of form.getAll('emails')) splitGuestText(String(v)).forEach((p) => take(p));
+	return { guests: mergeGuests(guests), invalid };
 }
 
 /** SQL filter: live notes this user manages (author, or owner/admin of the note's company). */
@@ -56,7 +71,7 @@ export async function pickableNotes(userId: string) {
 
 export type GuestRow = {
 	email: string;
-	/** Their mdpubs name, once they have an account. */
+	/** The name the sharer gave, else their mdpubs name once they have an account. */
 	name: string | null;
 	hasAccount: boolean;
 	notes: { publicId: string; title: string; isPrivate: boolean }[];
@@ -67,6 +82,7 @@ export async function guestsForOwner(userId: string): Promise<GuestRow[]> {
 	const rows = await db
 		.select({
 			email: noteGuest.email,
+			guestName: noteGuest.name,
 			name: user.name,
 			username: user.username,
 			userId: user.id,
@@ -86,26 +102,52 @@ export async function guestsForOwner(userId: string): Promise<GuestRow[]> {
 		if (!g) {
 			g = {
 				email: r.email,
-				name: r.name || r.username || null,
+				name: r.guestName || r.name || r.username || null,
 				hasAccount: !!r.userId,
 				notes: []
 			};
 			byEmail.set(r.email, g);
 		}
+		if (!g.name && r.guestName) g.name = r.guestName;
 		g.notes.push({ publicId: r.publicId, title: r.title, isPrivate: !!r.isPrivate });
 	}
 	return [...byEmail.values()];
 }
 
+/**
+ * Everyone already a guest on a note this user manages (their own notes and
+ * every note of a company they own or admin): the invite form's suggestions.
+ */
+export async function knownGuests(userId: string): Promise<Guest[]> {
+	const rows = await db
+		.selectDistinct({ email: noteGuest.email, guestName: noteGuest.name, name: user.name })
+		.from(noteGuest)
+		.innerJoin(note, eq(note.id, noteGuest.noteId))
+		.leftJoin(user, eq(sql`lower(${user.email})`, noteGuest.email))
+		.where(managedBy(userId))
+		.orderBy(noteGuest.email);
+	const out = new Map<string, Guest>();
+	for (const r of rows) {
+		const name = r.guestName || out.get(r.email)?.name || r.name || null;
+		out.set(r.email, { email: r.email, name });
+	}
+	return [...out.values()];
+}
+
 /** Guests of one note, for its share dialog. */
 export async function guestsForNote(noteId: number) {
 	const rows = await db
-		.select({ email: noteGuest.email, name: user.name, username: user.username })
+		.select({
+			email: noteGuest.email,
+			guestName: noteGuest.name,
+			name: user.name,
+			username: user.username
+		})
 		.from(noteGuest)
 		.leftJoin(user, eq(sql`lower(${user.email})`, noteGuest.email))
 		.where(eq(noteGuest.noteId, noteId))
 		.orderBy(noteGuest.createdAt);
-	return rows.map((r) => ({ email: r.email, name: r.name || r.username || null }));
+	return rows.map((r) => ({ email: r.email, name: r.guestName || r.name || r.username || null }));
 }
 
 /** Notes other people shared with this user as a guest. */
@@ -144,7 +186,8 @@ export async function managesNote(publicId: string, userId: string | undefined |
 async function editGuests(
 	userId: string,
 	publicIds: string[],
-	change: (current: string[]) => string[]
+	change: (current: Guest[]) => Guest[],
+	notify = true
 ): Promise<{ failed: { title: string; error: string }[] }> {
 	if (!publicIds.length) return { failed: [] };
 	const notes = await db
@@ -163,7 +206,7 @@ async function editGuests(
 	for (const n of notes) {
 		const current = guestsFromContent(n.content) ?? [];
 		const next = change(current);
-		if (next.join() === current.join()) continue;
+		if (JSON.stringify(next) === JSON.stringify(current)) continue;
 		try {
 			// Saved as the author: updateNote is author-only, and the author's
 			// default company keeps an untagged note where it is.
@@ -172,7 +215,8 @@ async function editGuests(
 				n.id,
 				n.userId,
 				{ content: setGuestsInContent(n.content ?? '', next) },
-				n.authorDefaultOrg
+				n.authorDefaultOrg,
+				{ notifyGuests: notify }
 			);
 		} catch (e) {
 			failed.push({ title: n.title, error: e instanceof Error ? e.message : 'Save failed' });
@@ -181,13 +225,14 @@ async function editGuests(
 	return { failed };
 }
 
-export function addGuests(userId: string, publicIds: string[], emails: string[]) {
-	return editGuests(userId, publicIds, (cur) => [...new Set([...cur, ...emails])]);
+/** Add guests (or rename ones already there). notify: false skips the invite email. */
+export function addGuests(userId: string, publicIds: string[], guests: Guest[], notify = true) {
+	return editGuests(userId, publicIds, (cur) => mergeGuests(cur, guests), notify);
 }
 
 export function removeGuests(userId: string, publicIds: string[], emails: string[]) {
 	const drop = new Set([...emails, ...emails.map(hashEmail)]);
-	return editGuests(userId, publicIds, (cur) => cur.filter((e) => !drop.has(e)));
+	return editGuests(userId, publicIds, (cur) => cur.filter((g) => !drop.has(g.email)));
 }
 
 /** Take these emails off every note the user manages that has them. */

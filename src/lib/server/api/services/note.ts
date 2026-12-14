@@ -584,7 +584,9 @@ export class NoteService {
 		noteId: number,
 		userId: string,
 		updateData: UpdateNoteRequest,
-		defaultOrgId?: string | null
+		defaultOrgId?: string | null,
+		/** notifyGuests: false adds new guests without emailing them. */
+		opts: { notifyGuests?: boolean } = {}
 	): Promise<Note> {
 		// First check if the note exists and belongs to the user
 		const existingNote = await this.db.getNoteById(noteId);
@@ -704,7 +706,7 @@ export class NoteService {
 		const updatedNote = await this.db.updateNote(noteId, noteUpdateData);
 		if (updateData.content !== undefined) {
 			const { syncGuests } = await import('#lib/server/guest-sync.js');
-			await syncGuests(updatedNote);
+			await syncGuests(updatedNote, { notify: opts.notifyGuests });
 		}
 
 		// Create new version record. Skipped for autosave (see skipVersion) so the
