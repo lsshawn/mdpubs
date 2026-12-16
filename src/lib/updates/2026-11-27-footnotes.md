@@ -1,8 +1,7 @@
 ---
 mdpubs: H43Iscb2MJGiEMFr1EWaA
 title: Footnotes, for sources and small print
-date: 2026-12-16
-time: '15:52'
+date: 2026-11-27
 summary: Put a link to a source file, or the small print, in a footnote. Readers tap the number and read it right there.
 mdpubs-comments: true
 ---
