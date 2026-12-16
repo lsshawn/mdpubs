@@ -22,7 +22,7 @@ import {
 } from '#lib/server/db/schema.js';
 import { UserService } from './services/user';
 import { InvalidAPIKeyError } from './db';
-import { TOKEN_PREFIX, isPaid, resolveToken } from '#lib/server/tokens.js';
+import { TOKEN_PREFIX, isOrgPaid, isPaid, resolveToken } from '#lib/server/tokens.js';
 import { canManageOrg } from '#lib/server/org.js';
 import { label, trackLater } from '#lib/server/track.js';
 
@@ -90,10 +90,13 @@ export async function authenticate(
 					{ status: 401 }
 				);
 			}
-			if (!isPaid(user)) {
+			// An org key is paid for by the company; any other token by its user.
+			if (found?.orgScope ? !(await isOrgPaid(found.orgScope)) : !isPaid(user)) {
 				return Response.json(
 					{
-						error: 'Your mdpubs subscription is not active. Renew it at https://mdpubs.com/account.'
+						error: found?.orgScope
+							? 'This company has no active mdpubs subscription. An owner can renew it at https://mdpubs.com/account.'
+							: 'Your mdpubs subscription is not active. Renew it at https://mdpubs.com/account.'
 					},
 					{ status: 402 }
 				);

@@ -5,11 +5,11 @@
  * end by calling `issueToken`, and both kinds authenticate through the same
  * `mdp_` prefix check in src/lib/server/api/auth.ts. Only hashes are stored.
  */
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import { sha256 } from '@oslojs/crypto/sha2';
 import { encodeBase64urlNoPadding, encodeHexLowerCase } from '@oslojs/encoding';
 import { db } from '#lib/server/db/index.js';
-import { apiToken, organization, user, type User } from '#lib/server/db/schema.js';
+import { apiToken, organization, orgMember, user, type User } from '#lib/server/db/schema.js';
 
 export const TOKEN_PREFIX = 'mdp_';
 
@@ -29,6 +29,28 @@ export function pkceS256(verifier: string): string {
 /** No free tier: a tool only gets a token, and only keeps working, on a paid plan. */
 export function isPaid(u: Pick<User, 'plan'>): boolean {
 	return !!u.plan && u.plan !== 'free';
+}
+
+/**
+ * True if the company is paid for: one of its owners or admins is on a paid
+ * plan. An org key is billed to the company, not to its holder, so a member on
+ * the free plan can still have one.
+ */
+export async function isOrgPaid(orgId: string): Promise<boolean> {
+	const [row] = await db
+		.select({ id: user.id })
+		.from(orgMember)
+		.innerJoin(user, eq(orgMember.userId, user.id))
+		.where(
+			and(
+				eq(orgMember.orgId, orgId),
+				inArray(orgMember.role, ['owner', 'admin']),
+				ne(user.plan, 'free'),
+				isNotNull(user.plan)
+			)
+		)
+		.limit(1);
+	return !!row;
 }
 
 export async function issueToken(opts: {
@@ -65,6 +87,16 @@ export async function resolveToken(
 	if (!row) return null;
 	// An org key with no org on record is broken, not unlimited.
 	if (row.kind === 'org' && !row.clientId) return null;
+	// An org key dies with its holder's membership: removing someone from the
+	// company stops their key without anyone having to find and revoke it.
+	if (row.kind === 'org') {
+		const [m] = await db
+			.select({ id: orgMember.id })
+			.from(orgMember)
+			.where(and(eq(orgMember.orgId, row.clientId!), eq(orgMember.userId, row.user.id)))
+			.limit(1);
+		if (!m) return null;
+	}
 	await db.update(apiToken).set({ lastUsedAt: new Date() }).where(eq(apiToken.id, row.tokenId));
 	return { user: row.user, orgScope: row.kind === 'org' ? row.clientId : null };
 }

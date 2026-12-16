@@ -89,7 +89,8 @@ export async function POST(event: RequestEvent): Promise<Response> {
 		const note = await noteService.createNote(
 			bucket,
 			user.id,
-			user.plan || 'free',
+			// An org key's notes are the paid company's, so no free-plan cap.
+			auth.orgScope ? 'paid' : user.plan || 'free',
 			{ ...validation.data, files },
 			auth.orgScope ?? user.defaultOrgId
 		);

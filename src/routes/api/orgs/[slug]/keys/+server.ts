@@ -1,21 +1,25 @@
 /**
  * POST /api/orgs/[slug]/keys — make an API key limited to one company.
  *
- * The key acts as the person who made it, but only on notes filed under this
- * company (`mdpubs-company: <slug>`): it lists, reads, writes and embeds those
- * and nothing else of theirs. For handing to an app that should see one
- * company's documents, not the whole account. Owners and admins of the company
- * only. The key is shown once, here; it is listed and revoked on the account
- * page like any other.
+ * The key belongs to one member and acts as them, but only on notes filed under
+ * this company (`mdpubs-company: <slug>`): it lists, reads, writes and embeds
+ * those and nothing else of theirs. Each member gets their own key, so a note
+ * shows who published it.
  *
- * Body: { name?: string }   Returns: { key, company, name }
+ * Any member may make a key for themselves. An owner or admin may make one for
+ * another member by passing `email`. The company pays for it (see isOrgPaid),
+ * so the holder needs no plan of their own, and it stops working once they
+ * leave the company. The key is shown once, here; it is listed and revoked on
+ * the holder's account page like any other.
+ *
+ * Body: { name?: string, email?: string }   Returns: { key, company, name, email }
  */
 import { type RequestEvent } from '@sveltejs/kit';
 import { and, eq, isNull } from 'drizzle-orm';
 import { requireApiAuth, isAuthError } from '#lib/server/api/auth.js';
 import { db } from '#lib/server/db/index.js';
-import { organization } from '#lib/server/db/schema.js';
-import { canManageOrg } from '#lib/server/org.js';
+import { organization, user as userTable } from '#lib/server/db/schema.js';
+import { canManageOrg, getOrgRole } from '#lib/server/org.js';
 import { issueToken } from '#lib/server/tokens.js';
 
 export async function POST(event: RequestEvent): Promise<Response> {
@@ -31,16 +35,44 @@ export async function POST(event: RequestEvent): Promise<Response> {
 		.from(organization)
 		.where(and(eq(organization.slug, slug), isNull(organization.deletedAt)))
 		.limit(1);
-	if (!org || !(await canManageOrg(org.id, auth.user.id))) return notFound();
+	if (!org || !(await getOrgRole(org.id, auth.user.id))) return notFound();
 
-	const input = (await event.request.json().catch(() => null)) as { name?: unknown } | null;
+	const input = (await event.request.json().catch(() => null)) as {
+		name?: unknown;
+		email?: unknown;
+	} | null;
+
+	// Whose key: the caller's own, or (managers only) another member's.
+	let holder = { id: auth.user.id, email: auth.user.email };
+	const email = typeof input?.email === 'string' ? input.email.trim().toLowerCase() : '';
+	if (email && email !== auth.user.email.toLowerCase()) {
+		if (!(await canManageOrg(org.id, auth.user.id))) {
+			return Response.json(
+				{ error: 'Only an owner or admin can make a key for someone else.' },
+				{ status: 403 }
+			);
+		}
+		const [other] = await db
+			.select({ id: userTable.id, email: userTable.email })
+			.from(userTable)
+			.where(eq(userTable.email, email))
+			.limit(1);
+		if (!other || !(await getOrgRole(org.id, other.id))) {
+			return Response.json(
+				{ error: `${email} is not a member of ${org.slug}. Invite them first.` },
+				{ status: 404 }
+			);
+		}
+		holder = other;
+	}
+
 	const name =
 		typeof input?.name === 'string' && input.name.trim()
 			? input.name.trim().slice(0, 80)
 			: `${org.name} key`;
-	const key = await issueToken({ userId: auth.user.id, kind: 'org', name, clientId: org.id });
+	const key = await issueToken({ userId: holder.id, kind: 'org', name, clientId: org.id });
 	return Response.json(
-		{ key, company: org.slug, name },
+		{ key, company: org.slug, name, email: holder.email },
 		{ status: 201, headers: { 'cache-control': 'private, no-store' } }
 	);
 }
