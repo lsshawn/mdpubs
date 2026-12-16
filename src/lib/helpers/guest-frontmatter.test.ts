@@ -49,6 +49,25 @@ test('masks guest lines only', () => {
 	assert.match(out, /me@site\.com/);
 });
 
+test('leaves example guest lines in code alone', () => {
+	const md =
+		doc + '\n\n```yaml\nmdpubs-guests: [ex@demo.com]\n```\nSay `mdpubs-guests: [in@line.com]`.';
+	const out = maskGuestText(md);
+	assert.doesNotMatch(out, /acme\.com/);
+	assert.match(out, /ex@demo\.com/);
+	assert.match(out, /in@line\.com/);
+	const html =
+		'<pre><code class="language-yaml">mdpubs-guests: [&quot;Ana &lt;ex@demo.com&gt;&quot;]\n</code></pre>\n<!-- mdpubs-guests: [real@acme.com] -->';
+	const h = maskGuestText(html);
+	assert.match(h, /ex@demo\.com/);
+	assert.doesNotMatch(h, /real@acme\.com/);
+	const multi =
+		'<pre><code>title: x\nmdpubs-guests: [ex@demo.com]\n</code></pre>\nmdpubs-guests: [r@acme.com]';
+	const m = maskGuestText(multi);
+	assert.match(m, /ex@demo\.com/);
+	assert.doesNotMatch(m, /r@acme\.com/);
+});
+
 test('masks block lists and diff lines', () => {
 	const diff =
 		' title: x\n-mdpubs-guests:\n-  - a@x.com\n+mdpubs-guests: [b@y.com]\n other: c@z.com';

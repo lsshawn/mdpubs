@@ -117,21 +117,55 @@ const NAMED_RE = new RegExp(
 const hashAll = (s: string) =>
 	s.replace(NAMED_RE, (_, m) => hashEmail(m)).replace(EMAIL_RE, (m) => hashEmail(m));
 
+// A markdown code fence, also inside a diff (+/-/space prefix).
+const FENCE = /^[+\- ]?\s{0,3}(```|~~~)/;
+
+/** True if `at` in `line` sits inside inline code: an open backtick, <code> or <pre>. */
+function inlineCode(line: string, at: number, openAtStart: boolean): boolean {
+	const head = line.slice(0, at);
+	if ((head.match(/`/g)?.length ?? 0) % 2 === 1) return true;
+	const open = Math.max(head.lastIndexOf('<code'), head.lastIndexOf('<pre'));
+	const close = Math.max(head.lastIndexOf('</code>'), head.lastIndexOf('</pre>'));
+	return open >= 0 ? open > close : openAtStart && close < 0;
+}
+
 /**
  * Hash the emails on `mdpubs-guests` lines of a text: a note body, an HTML
- * comment, a version, a unified diff. Other emails in the note are left alone.
+ * comment, a version, a unified diff. Other emails in the note are left alone,
+ * and so is code: a `mdpubs-guests` line in a code block or inline code is an
+ * example the author wrote, not the note's guest list (that lives in the
+ * frontmatter, which is never inside code).
  */
 export function maskGuestText(text: string): string {
 	if (!text.includes(GUESTS_KEY)) return text;
 	let inBlock = false;
+	let inFence = false;
+	let inPre = false;
 	return text
 		.split('\n')
 		.map((line) => {
-			if (KEY_LINE.test(line)) {
+			if (FENCE.test(line)) {
+				inFence = !inFence;
+				inBlock = false;
+				return line;
+			}
+			const preAtStart = inPre;
+			const open = line.lastIndexOf('<pre');
+			const close = line.lastIndexOf('</pre>');
+			if (open > close) inPre = true;
+			else if (close > open) inPre = false;
+			if (inFence) return line;
+
+			const key = line.search(KEY_LINE);
+			if (key >= 0) {
+				if (inlineCode(line, key, preAtStart)) {
+					inBlock = false;
+					return line;
+				}
 				inBlock = true;
 				return hashAll(line);
 			}
-			if (inBlock && CONTINUATION.test(line)) return hashAll(line);
+			if (inBlock && !preAtStart && CONTINUATION.test(line)) return hashAll(line);
 			inBlock = false;
 			return line;
 		})
