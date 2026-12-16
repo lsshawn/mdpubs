@@ -3,9 +3,14 @@ import { env } from 'cloudflare:workers';
 import { and, eq, isNull } from 'drizzle-orm';
 import { config } from '#lib/config.js';
 import { db } from '#lib/server/db/index.js';
-import { note as noteTable, user as userTable } from '#lib/server/db/schema.js';
+import {
+	note as noteTable,
+	organization,
+	user as userTable
+} from '#lib/server/db/schema.js';
 import { isCustomDomainHost } from '#lib/server/host.js';
-import { canManageNote, canReadPrivateNote } from '#lib/server/org.js';
+import { canManageNote, canReadPrivateNote, getOrgRole } from '#lib/server/org.js';
+import { handoffUrl } from '#lib/server/handoff.js';
 import { plainTitle, warmOgImage } from '#lib/server/og.js';
 import { parseCustomComponentsInHtml } from '#lib/helpers/custom-components-parser.js';
 import { embedAllows, readEmbedGrant } from '#lib/server/embed.js';
@@ -54,7 +59,43 @@ async function assertNotPrivate(id: string, currentUserId?: string): Promise<voi
 	}
 }
 
+/**
+ * A note filed under a company with a live custom domain is read there, not on
+ * mdpubs.com: send the visitor over. Members go through the login handoff so
+ * they arrive signed in. A signed-in non-member stays here for a private note,
+ * which they may read as a guest only where their session is. Embeds stay put.
+ *
+ * 302, never 301: a browser keeps a 301 for good, and the domain can lapse.
+ */
+async function customDomainRedirect(
+	id: string,
+	url: URL,
+	userId: string | undefined
+): Promise<string | null> {
+	if (isCustomDomainHost(url.host) || url.searchParams.has('embed')) return null;
+	const [row] = await db
+		.select({
+			isPrivate: noteTable.isPrivate,
+			orgId: noteTable.orgId,
+			domain: organization.customDomain,
+			status: organization.domainStatus
+		})
+		.from(noteTable)
+		.innerJoin(organization, eq(noteTable.orgId, organization.id))
+		.where(and(eq(noteTable.publicId, id), isNull(noteTable.deletedAt)))
+		.limit(1);
+	if (!row?.domain || row.status !== 'active') return null;
+
+	const path = `/${id}${url.search}`;
+	if (!userId) return `https://${row.domain}${path}`;
+	if (row.orgId && (await getOrgRole(row.orgId, userId))) return handoffUrl(row.domain, path);
+	return row.isPrivate ? null : `https://${row.domain}${path}`;
+}
+
 export const load: PageServerLoad = async ({ params, fetch, url, locals, setHeaders }) => {
+	const away = await customDomainRedirect(params.id, url, locals.user?.id);
+	if (away) redirect(302, away, { external: true });
+
 	try {
 		const showDiffs = url.searchParams.get('diffs') === 'true';
 
