@@ -12,6 +12,7 @@
  * Safety: a block is rendered by the same marked + sanitizeNoteHtml pass as a
  * note, so it can do nothing a note can't. Parameters fill `{{name}}` (or
  * `{{name|default}}`) slots and are HTML-escaped first: a value is always text.
+ * `\n` inside a value (or default) is a line break.
  * A block can't include another block (markers inside a block are dropped), so
  * there are no loops and no blow-up.
  *
@@ -76,7 +77,8 @@ export function blockNames(markdown: string): string[] {
 /** Fills `{{slot}}` / `{{slot|default}}` with escaped values and drops nested markers. */
 export function fillBlock(content: string, params: Record<string, string>): string {
 	const filled = content.replace(SLOT, (_, key: string, fallback?: string) =>
-		escapeHtml(params[key] ?? fallback?.trim() ?? '')
+		// Escaped first, so a value is text; then `\n` (backslash, n) breaks the line.
+		escapeHtml(params[key] ?? fallback?.trim() ?? '').replace(/\\n/g, '<br />')
 	);
 	return mapMarkers(filled, () => '');
 }

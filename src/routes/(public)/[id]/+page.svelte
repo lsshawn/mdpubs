@@ -1094,7 +1094,9 @@
 									minutes={readingMinutes(note?.html ?? '')}
 									showMeta={!note?.frontmatter?.['mdpubs-hide-meta']}
 								/>
-							{:else}
+							{:else if note?.frontmatter?.['mdpubs-header'] !== 'none'}
+								<!-- `mdpubs-header: none`: no title or date above the body, for
+								     documents that open with their own letterhead block. -->
 								<header class="mb-8" data-print-part="header">
 									{#if !(note?.frontmatter?.['mdpubs-hero-image'] && note?.frontmatter?.['mdpubs-hero-title']) && note?.frontmatter?.title}
 										<h1 class="text-2xl leading-tight font-bold text-base-content lg:text-4xl">

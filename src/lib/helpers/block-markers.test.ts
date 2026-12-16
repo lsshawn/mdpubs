@@ -68,3 +68,10 @@ test('a note cannot forge a placeholder', () => {
 	assert.match(html, /MDPUBSBLOCKdeadbeefX0X/);
 	assert.equal((html.match(/data-block/g) || []).length, 1);
 });
+
+test('\\n in a value or default is a line break, still escaped', () => {
+	assert.equal(
+		fillBlock('{{to}} | {{by|A\\nB}}', { to: 'Acme<b>\\nKL' }),
+		'Acme&lt;b&gt;<br />KL | A<br />B'
+	);
+});

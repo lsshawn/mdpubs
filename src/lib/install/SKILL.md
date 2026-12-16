@@ -120,7 +120,11 @@ mdpubs-company: cgpt
   or standard terms.
 - Parameters: `<!-- mdpubs-block: callout title="Pending" text="Figures to confirm" -->`
   fills `{{title}}` and `{{text}}` in the block (`{{title|Note}}` has a
-  default). Values are plain text. Check the block's content for its slots.
+  default). Values are plain text; `\n` inside a value starts a new line.
+  Check the block's content for its slots.
+- A document that opens with a letterhead block usually wants
+  `mdpubs-header: none` in the frontmatter: it drops the title and date shown
+  above the body.
 - The marker must be its own line, not inside a code block. A block can't
   contain another block.
 - To change a block, fetch it, edit it, save it:

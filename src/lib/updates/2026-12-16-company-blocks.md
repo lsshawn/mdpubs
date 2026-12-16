@@ -33,6 +33,8 @@ A block can take values. Write `{{title}}` in the block, then fill it from the d
 <!-- mdpubs-block: callout title="Pending" -->
 ```
 
+Use `\n` inside a value for a new line. If the letterhead should be the first thing on the page, add `mdpubs-header: none` to the frontmatter and the title and date above it go away.
+
 ## Signed documents don't move
 
 A signed document keeps the letterhead it was signed with. Edit the block next year, and last year's signed contract still looks exactly the way it did when they signed it.

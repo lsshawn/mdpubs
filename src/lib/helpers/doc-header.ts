@@ -16,6 +16,7 @@
  *   align: split          # split (default) | left | center
  *   logo-height: 48       # px, 24 to 120
  *
+ * mdpubs-header: none     # no title or date above the body (the tab keeps the title)
  * mdpubs-header: medium   # or the long form:
  * mdpubs-header:
  *   style: medium
