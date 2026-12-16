@@ -23,7 +23,7 @@ import {
 import { UserService } from './services/user';
 import { InvalidAPIKeyError } from './db';
 import { TOKEN_PREFIX, isOrgPaid, isPaid, resolveToken } from '#lib/server/tokens.js';
-import { canManageOrg } from '#lib/server/org.js';
+import { canManageOrg, getOrgRole } from '#lib/server/org.js';
 import { label, trackLater } from '#lib/server/track.js';
 
 const userService = new UserService();
@@ -191,15 +191,25 @@ async function withinScope(
 	auth: ApiAuth | Response
 ): Promise<ApiAuth | Response> {
 	if (auth instanceof Response || !auth.orgScope) return auth;
-	// The key is only as good as its maker's standing in the company today.
-	if (!auth.user || !(await canManageOrg(auth.orgScope, auth.user.id))) {
+	// The key is only as good as its holder's standing in the company today:
+	// any member may use their own key on the company's notes.
+	if (!auth.user || !(await getOrgRole(auth.orgScope, auth.user.id))) {
 		return Response.json(
 			{ error: 'This key no longer has access to its company.' },
 			{ status: 403 }
 		);
 	}
-	// Its own company's webhooks: the route checks the company is this key's.
-	if (event.route.id?.startsWith('/api/orgs/[slug]/webhooks')) return auth;
+	// Its own company's webhooks, for owners and admins only: the route checks
+	// the company is this key's.
+	if (event.route.id?.startsWith('/api/orgs/[slug]/webhooks')) {
+		if (!(await canManageOrg(auth.orgScope, auth.user.id))) {
+			return Response.json(
+				{ error: 'Only an owner or admin can manage webhooks.' },
+				{ status: 403 }
+			);
+		}
+		return auth;
+	}
 	if (event.route.id?.startsWith('/api/webhooks')) {
 		return Response.json(
 			{
