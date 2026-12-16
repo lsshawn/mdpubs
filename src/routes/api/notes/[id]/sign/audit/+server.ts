@@ -9,6 +9,7 @@ import { resolveNoteId } from '#lib/server/api/http.js';
 import { NoteService } from '#lib/server/api/services/note.js';
 import { signService } from '#lib/server/api/services/sign.js';
 import { database, NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
+import { actorEmails, describeSignEvents } from '#lib/server/api/services/sign-audit.js';
 
 const noteService = new NoteService();
 
@@ -27,8 +28,19 @@ export async function GET(event: RequestEvent): Promise<Response> {
 
 		const isOwner = isAdmin || (!!user && note.userId === user.id);
 		const events = await database.getSignatureEvents(noteId);
-		const view = events.map((e) => ({
+		const signatures = await database.getSignaturesByNoteId(noteId);
+		const actorNames = new Map<string, string>();
+		for (const email of actorEmails(events)) {
+			const u = await database.getUserByEmail(email);
+			const name = u?.name?.trim() || u?.username;
+			if (name) actorNames.set(email, name);
+		}
+		const described = describeSignEvents(events, signatures, actorNames, isOwner);
+		const view = events.map((e, i) => ({
 			action: e.action,
+			// Plain-language "who did what" and the reason given, for the audit modal.
+			summary: described[i].summary,
+			reason: described[i].reason,
 			signerEmail: e.signerEmail,
 			contentHash: e.contentHash,
 			detail: e.detail,

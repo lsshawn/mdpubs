@@ -36,6 +36,9 @@
 
 	type AuditEvent = {
 		action: string;
+		/** Plain-language "who did what", built by the server (sign-audit.ts). */
+		summary?: string;
+		reason?: string | null;
 		signerEmail: string | null;
 		contentHash: string | null;
 		detail: string | null;
@@ -105,16 +108,14 @@
 		}
 	}
 
-	function actionLabel(a: string): string {
-		return (
-			{
-				request_created: 'Signing started',
-				viewed: 'Viewed',
-				signed: 'Signed',
-				completed: 'All parties signed',
-				edit_blocked: 'Edit blocked (content changed)'
-			}[a] || a
-		);
+	function when(ts: string | number): string {
+		return new Date(ts).toLocaleString(undefined, {
+			day: 'numeric',
+			month: 'short',
+			year: 'numeric',
+			hour: 'numeric',
+			minute: '2-digit'
+		});
 	}
 
 	// Form fields, prefilled from the signer whose turn it is.
@@ -375,8 +376,7 @@
 				<div>
 					<h2 class="text-base font-semibold text-gray-900">Audit trail</h2>
 					<p class="text-xs text-gray-500">
-						Append-only record of every signing event.
-						{#if !auditIsOwner}IP addresses are visible to the document owner only.{/if}
+						Every signing step, in order. Entries can't be changed or deleted.
 					</p>
 				</div>
 				<button
@@ -390,34 +390,20 @@
 			{#if auditLoading}
 				<p class="py-6 text-center text-sm text-gray-400">Loading…</p>
 			{:else if auditEvents.length === 0}
-				<p class="py-6 text-center text-sm text-gray-400">No events recorded yet.</p>
+				<p class="py-6 text-center text-sm text-gray-400">Nobody has signed yet.</p>
 			{:else}
 				<ol class="space-y-2">
 					{#each auditEvents as ev, i (i)}
 						<li class="rounded-lg border border-gray-100 px-3 py-2 text-sm">
-							<div class="flex items-center justify-between">
-								<span class="font-medium text-gray-900">{actionLabel(ev.action)}</span>
-								{#if ev.createdAt}
-									<span class="text-[11px] text-gray-400"
-										>{new Date(ev.createdAt).toLocaleString()}</span
-									>
-								{/if}
+							<div class="text-gray-900">{ev.summary || ev.action}</div>
+							{#if ev.reason}
+								<div class="mt-0.5 text-xs text-gray-600">Reason: {ev.reason}</div>
+							{/if}
+							<div class="mt-0.5 text-[11px] text-gray-400">
+								{#if ev.createdAt}{when(ev.createdAt)}{/if}{#if auditIsOwner && ev.location}
+									· from {ev.location}{/if}{#if auditIsOwner && ev.ipAddress}
+									· IP {ev.ipAddress}{/if}
 							</div>
-							{#if ev.signerEmail}
-								<div class="text-xs text-gray-600">{ev.signerEmail}</div>
-							{/if}
-							{#if ev.contentHash}
-								<div class="mt-0.5 truncate font-mono text-[10px] text-gray-400">
-									hash {ev.contentHash.slice(0, 24)}…
-								</div>
-							{/if}
-							{#if auditIsOwner && (ev.ipAddress || ev.location)}
-								<div class="text-[10px] text-gray-400">
-									{#if ev.ipAddress}IP {ev.ipAddress}{/if}{#if ev.ipAddress && ev.location}
-										·
-									{/if}{#if ev.location}{ev.location}{/if}
-								</div>
-							{/if}
 						</li>
 					{/each}
 				</ol>

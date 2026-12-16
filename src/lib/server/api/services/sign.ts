@@ -516,7 +516,9 @@ class SignService {
 			contentHash,
 			ipAddress,
 			location,
-			userAgent
+			userAgent,
+			// Read back by sign-audit.ts (SIGNED) to name the signer in the trail.
+			detail: `Signed by ${finalName}`
 		});
 
 		const state = await this.getState(note);
