@@ -1,6 +1,10 @@
 import { sqliteTable, text, integer, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
-import { nanoid } from 'nanoid';
+import { nanoid, customAlphabet } from 'nanoid';
+
+// Note ids go in URLs and markdown; `_` and `-` break both (italics, link
+// trimming), so letters and digits only. 62^21 is still ~125 bits.
+const noteId = customAlphabet('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', 21);
 
 const CreatedAt = integer('created_at', { mode: 'timestamp' }).default(sql`(current_timestamp)`);
 const UpdatedAt = integer('updated_at', { mode: 'timestamp' }).default(sql`(current_timestamp)`);
@@ -248,7 +252,7 @@ export const note = sqliteTable(
 		// warning about this column is a false positive; do not approve it.
 		publicId: text('public_id')
 			.notNull()
-			.$defaultFn(() => nanoid()),
+			.$defaultFn(() => noteId()),
 		userId: text('user_id')
 			.notNull()
 			.references(() => user.id, { onDelete: 'cascade' }),
