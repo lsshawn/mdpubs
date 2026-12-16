@@ -3,11 +3,7 @@ import { env } from 'cloudflare:workers';
 import { and, eq, isNull } from 'drizzle-orm';
 import { config } from '#lib/config.js';
 import { db } from '#lib/server/db/index.js';
-import {
-	note as noteTable,
-	organization,
-	user as userTable
-} from '#lib/server/db/schema.js';
+import { note as noteTable, organization, user as userTable } from '#lib/server/db/schema.js';
 import { isCustomDomainHost } from '#lib/server/host.js';
 import { canManageNote, canReadPrivateNote, getOrgRole } from '#lib/server/org.js';
 import { handoffUrl } from '#lib/server/handoff.js';
