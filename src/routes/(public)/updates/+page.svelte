@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { Check, Copy } from 'lucide-svelte';
+	import { Check, Copy, X } from 'lucide-svelte';
 	import { WRAP, day } from './shared.js';
 	import { catchUpPrompt } from './prompt.js';
 	import type { PageData } from './$types';
@@ -12,11 +12,14 @@
 
 	let prompt = $derived(catchUpPrompt(page.url.origin));
 	let copied = $state(false);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let dialog = $state<HTMLDialogElement | null>(null);
 
 	async function copy() {
 		await navigator.clipboard.writeText(prompt);
 		copied = true;
-		setTimeout(() => (copied = false), 2000);
+		clearTimeout(timer);
+		timer = setTimeout(() => (copied = false), 1800);
 	}
 </script>
 
@@ -32,6 +35,33 @@
 	<meta property="og:image" content="{page.url.origin}/og-default.png" />
 </svelte:head>
 
+{#snippet copyButton(tone: string)}
+	<!-- Both labels share one grid cell, so the button keeps the wider one's
+	     width and the swap only fades. -->
+	<button
+		type="button"
+		class="btn btn-sm {tone}"
+		onclick={copy}
+		data-umami-event="updates-copy-prompt"
+		aria-live="polite"
+	>
+		<span class="grid">
+			<span
+				class="col-start-1 row-start-1 flex items-center gap-1.5 transition-all duration-200 {copied
+					? 'scale-95 opacity-0'
+					: 'opacity-100'}"
+				aria-hidden={copied}><Copy size={16} /> Copy the prompt</span
+			>
+			<span
+				class="col-start-1 row-start-1 flex items-center justify-center gap-1.5 transition-all duration-200 {copied
+					? 'opacity-100'
+					: 'scale-95 opacity-0'}"
+				aria-hidden={!copied}><Check size={16} /> Copied</span
+			>
+		</span>
+	</button>
+{/snippet}
+
 <div class="@container">
 	<div class={WRAP}>
 		<h1 class="text-3xl font-bold tracking-tight md:text-4xl">Updates</h1>
@@ -43,22 +73,38 @@
 				Paste this into Claude, Codex or Gemini. It reads what's new since you last checked, updates
 				mdpubs, and looks at how you work to see if anything here saves you time.
 			</p>
-			<div class="mt-4 flex flex-wrap items-center gap-3">
+			<div class="mt-4 flex flex-wrap items-center gap-2">
+				{@render copyButton('btn-primary')}
 				<button
 					type="button"
-					class="btn btn-sm btn-primary"
-					onclick={copy}
-					data-umami-event="updates-copy-prompt"
+					class="btn btn-ghost btn-sm text-base-content/70"
+					onclick={() => dialog?.showModal()}
+					data-umami-event="updates-see-prompt"
 				>
-					{#if copied}<Check size={16} /> Copied{:else}<Copy size={16} /> Copy the prompt{/if}
+					See the prompt
 				</button>
-				<details class="text-sm">
-					<summary class="cursor-pointer text-base-content/70">See the prompt</summary>
-					<pre
-						class="mt-3 max-h-80 overflow-auto rounded-box bg-base-200 p-4 text-xs whitespace-pre-wrap">{prompt}</pre>
-				</details>
 			</div>
 		</section>
+
+		<dialog bind:this={dialog} class="modal" aria-labelledby="prompt-title">
+			<div class="modal-box flex max-h-[85vh] max-w-2xl flex-col gap-4 p-0">
+				<div class="flex items-center justify-between px-6 pt-5">
+					<h2 id="prompt-title" class="font-semibold">The prompt</h2>
+					<form method="dialog">
+						<button class="btn btn-circle btn-ghost btn-sm" aria-label="Close"
+							><X size={18} /></button
+						>
+					</form>
+				</div>
+				<pre
+					class="mx-6 min-h-0 flex-1 overflow-auto rounded-box bg-base-200 p-4 text-[0.8rem] leading-relaxed whitespace-pre-wrap">{prompt}</pre>
+				<div class="flex items-center justify-between gap-3 px-6 pb-5">
+					<p class="text-sm text-base-content/60">Paste it into Claude, Codex or Gemini.</p>
+					{@render copyButton('btn-primary')}
+				</div>
+			</div>
+			<form method="dialog" class="modal-backdrop"><button>close</button></form>
+		</dialog>
 
 		<ul class="mt-8 divide-y divide-base-300 border-y border-base-300">
 			{#each data.updates as u (u.slug)}
