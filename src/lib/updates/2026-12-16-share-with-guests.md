@@ -6,7 +6,7 @@ summary: Add someone's email to a private document. They can read it, nobody els
 mdpubs-comments: true
 ---
 
-<!-- VIDEO -->
+![Sharing a private document with guests, in 52 seconds](https://img.mdpubs.com/updates/2026-12-16-sharing.mp4)
 
 Until now a document was either public or private. Public meant anyone with the link. Private meant only you, and your company if you filed it under one.
 
