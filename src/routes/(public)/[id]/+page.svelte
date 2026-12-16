@@ -1249,6 +1249,9 @@
 									</a>
 								</footer>
 							{/if}
+							<!-- Phones: the floating buttons sit in both bottom corners, so leave
+							     room under the last line (and footer) to scroll it clear of them. -->
+							<div class="h-20 md:hidden print:hidden" aria-hidden="true"></div>
 						</div>
 					</div>
 				</div>
