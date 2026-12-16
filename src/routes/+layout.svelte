@@ -47,6 +47,8 @@
 		'/(public)/guides/[slug]',
 		'/(public)/alternatives',
 		'/(public)/alternatives/[slug]',
+		'/(public)/updates',
+		'/(public)/updates/[slug]',
 		'/mcp'
 	];
 	let ownsMeta = $derived(OWN_META.includes(page.route.id ?? ''));

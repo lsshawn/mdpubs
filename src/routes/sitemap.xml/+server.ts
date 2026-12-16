@@ -19,6 +19,7 @@ export const GET: RequestHandler = () => {
 		{ loc: `${SITE}/privacy`, lastmod: legalPage('privacy').updated },
 		{ loc: `${SITE}/terms`, lastmod: legalPage('terms').updated },
 		{ loc: `${SITE}/updates`, lastmod: updates[0]?.date ?? '' },
+		...updates.map((u) => ({ loc: `${SITE}/updates/${u.slug}`, lastmod: u.date })),
 		{ loc: `${SITE}/templates`, lastmod: latest },
 		...allTemplates().map((t) => ({ loc: `${SITE}/templates/${t.slug}`, lastmod: t.updated })),
 		...(['alternatives', 'guides'] as Section[]).flatMap((section) => {
