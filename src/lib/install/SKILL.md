@@ -90,6 +90,10 @@ Rules:
   after logging in with that address. Removing an address takes access away.
   Readers who don't manage the document see `sha256:…` in place of each
   address; leave those entries as they are, they still stand for the guest.
+- Footnotes: put sources, links to files and assumptions in footnotes rather
+  than in the sentence. `[^1]` where the number goes, and `[^1]: the note` on
+  its own line, usually at the end. Readers tap the number to read the note
+  in place, and the notes are listed at the bottom of the page.
 - Quote any frontmatter value that contains `: `.
 - End the frontmatter with a one-line key such as `mdpubs-sign: true`, never
   with a list. A list that is the last key is ignored.
