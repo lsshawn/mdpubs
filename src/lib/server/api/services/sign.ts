@@ -918,14 +918,12 @@ class SignService {
  * The random suffix is load-bearing, for two reasons that both bit us when the
  * name was just `signature-<email>-<slot>`:
  *
- *  - The image host serves assets `immutable, max-age=1y`. Note images can do
- *    that safely because their key is a hash of the filename, so new content
- *    means a new key. A signature key built only from (email, slot) is reused by
+ *  - The image host serves assets `immutable, max-age=1y`. Note image keys
+ *    include a hash of the bytes, so new content means a new key. A signature key built only from (email, slot) is reused by
  *    a re-signature, so the edge kept serving the OLD mark for a year.
- *  - `uploadFile` skips the `put` when an object already exists at the key with
- *    the same byte size (a sound dedupe for hash-named images). A replacement
- *    signature that happened to match the old one's size was therefore dropped
- *    silently, leaving the DB row pointing at the previous mark.
+ *  - `uploadFile` used to skip the `put` when an object already existed at the
+ *    key with the same byte size. A replacement signature that matched the old
+ *    one's size was dropped silently, leaving the DB row on the previous mark.
  *
  * A fresh name per signature makes both impossible: every signature has its own
  * immutable URL, and nothing is ever overwritten in place.

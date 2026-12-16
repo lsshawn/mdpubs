@@ -36,15 +36,28 @@ function imgBase(): string {
 }
 
 /**
- * Stable object key for a note asset. Mirrors the old scheme so existing objects
- * remain addressable: users/<userId>/notes/<noteId>/<sha256(name)[:12]><ext>.
+ * Object key for a note asset: users/<userId>/notes/<noteId>/<sha256(name)[:12]>-<sha256(body)[:12]><ext>.
+ *
+ * The image host serves assets `immutable, max-age=1y`, so a key must never get
+ * new bytes. Keyed by filename alone (the old scheme), re-uploading a changed
+ * `chart.png` overwrote the object in place and every browser and edge cache
+ * kept the old image for a year. Hashing the body too gives changed content a
+ * new URL; the old object is dropped as an orphan by the note update. Existing
+ * name-only keys stay valid because imageMap stores full URLs.
  */
-export function fileKey(userId: string, noteId: number, originalName: string): string {
+export function fileKey(
+	userId: string,
+	noteId: number,
+	originalName: string,
+	body: ArrayBuffer | Uint8Array
+): string {
 	const lastDot = originalName.lastIndexOf('.');
 	const extension = lastDot !== -1 ? originalName.substring(lastDot) : '';
 	const nameToHash = lastDot !== -1 ? originalName.substring(0, lastDot) : originalName;
-	const hash = createHash('sha256').update(nameToHash).digest('hex').substring(0, 12);
-	return `users/${userId}/notes/${noteId}/${hash}${extension}`;
+	const nameHash = createHash('sha256').update(nameToHash).digest('hex').substring(0, 12);
+	const bytes = body instanceof Uint8Array ? body : new Uint8Array(body);
+	const bodyHash = createHash('sha256').update(bytes).digest('hex').substring(0, 12);
+	return `users/${userId}/notes/${noteId}/${nameHash}-${bodyHash}${extension}`;
 }
 
 /** The plain public URL stored in imageMap for a key. */
@@ -111,8 +124,8 @@ export type UploadResult = {
 };
 
 /**
- * Upload one asset to R2. Skips the write if an object with the same key AND
- * size already exists (cheap dedup, mirrors the old HeadObject check).
+ * Upload one asset to R2. The key includes a hash of the bytes, so an existing
+ * object at the key already holds this exact content and the write is skipped.
  * No compression — originals are stored; delivery transforms handle sizing.
  */
 export async function uploadFile(
@@ -134,10 +147,10 @@ export async function uploadFile(
 		};
 	}
 
-	const key = fileKey(userId, noteId, originalName);
+	const key = fileKey(userId, noteId, originalName, body);
 	try {
 		const existing = await bucket.head(key);
-		if (existing && existing.size === size) {
+		if (existing) {
 			return { success: true, url: publicUrl(key), size };
 		}
 		await bucket.put(key, body, { httpMetadata: { contentType } });

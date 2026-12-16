@@ -48,7 +48,7 @@ const ALLOWED_TYPES = new Set([
 	'video/quicktime'
 ]);
 
-/** Filesystem-safe, collision-resistant name. fileKey() hashes it for the key. */
+/** Filesystem-safe, collision-resistant name. fileKey() hashes it and the bytes for the key. */
 function safeName(name: string, contentType: string): string {
 	const cleaned = (name || '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
 	if (cleaned && /\.[a-z0-9]+$/i.test(cleaned)) return cleaned;
