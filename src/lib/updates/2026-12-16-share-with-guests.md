@@ -2,6 +2,7 @@
 mdpubs: I9MhHWrEMml0An1OaFGJC
 title: Share a private document with just the people who need it
 date: 2026-12-16
+time: '12:32'
 summary: Add someone's email to a private document. They can read it, nobody else can.
 mdpubs-comments: true
 ---

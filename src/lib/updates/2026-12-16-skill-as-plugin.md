@@ -2,6 +2,7 @@
 mdpubs: ab-E-ppeotxufi69e_JNE
 title: Install mdpubs as a plugin, and your AI stays up to date
 date: 2026-12-16
+time: '12:01'
 summary: One command adds mdpubs to Claude Code, Codex or Gemini, and new features arrive on their own.
 mdpubs-comments: true
 ---

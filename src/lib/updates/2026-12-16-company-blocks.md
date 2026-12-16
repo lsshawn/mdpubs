@@ -2,6 +2,7 @@
 mdpubs: 44wJmFDl1l8ryN7MMQIFe
 title: Your letterhead, written once
 date: 2026-12-16
+time: '14:37'
 summary: Save a letterhead or your standard terms as a company block, and drop it into any document with one line.
 mdpubs-comments: true
 ---

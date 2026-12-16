@@ -1,22 +1,35 @@
 /**
- * Split-pane markdown editor — server data.
+ * A note's own page in the app: read it, and (the author only) edit it beside
+ * a live preview. `?mode=edit` opens straight into the editor; the toggle in
+ * the header switches without a navigation.
  *
- * Loads the note straight from the DB (not through /api) because this page is
- * owner-only by definition: the API's read path deliberately hides private notes
- * and applies signing-link rules that don't apply to editing your own note.
+ * Loads the note straight from the DB (not through /api) because the API's
+ * read path applies public-link and signing rules; here the rule is simply
+ * "who may read this note": its author, a member of its company, a guest it
+ * was shared with, or anyone when it's public. Only the author may edit, which
+ * matches updateNote (it rejects every save from anyone else).
  *
- * `locked` is the important field. Once a note carries a signature its body is
- * frozen (see NoteService.updateNote's lock-on-first-signature check), so a save
- * would 409. The editor uses this to render read-only up front rather than
- * letting someone type a page of changes into a doc that will reject them.
+ * The rendered HTML comes with the page, through the same chain as the
+ * published page and the editor preview, so view mode paints with no flash.
+ *
+ * `locked`: once a note carries a signature its body is frozen (see
+ * NoteService.updateNote), so a save would 409. The editor renders read-only
+ * up front rather than letting someone type into a doc that will reject them.
  */
 import { error, redirect } from '@sveltejs/kit';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { note as noteTable } from '#lib/server/db/schema.js';
 import { database } from '#lib/server/api/db.js';
+import { NoteService } from '#lib/server/api/services/note.js';
+import { loadNoteBlocks } from '#lib/server/blocks.js';
+import { canReadPrivateNote } from '#lib/server/org.js';
 import { liveEnabled, liveJoin } from '#lib/server/live.js';
+import { parseCustomComponentsInHtml } from '#lib/helpers/custom-components-parser.js';
+import { config } from '#lib/config.js';
 import type { PageServerLoad } from './$types';
+
+const noteService = new NoteService();
 
 export const load: PageServerLoad = async ({ params, locals }) => {
 	if (!locals.user) {
@@ -31,19 +44,30 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		.where(and(eq(noteTable.publicId, params.id), isNull(noteTable.deletedAt)))
 		.limit(1);
 
-	if (!row) {
+	if (!row || (row.isPrivate && !(await canReadPrivateNote(row, locals.user.id)))) {
 		throw error(404, 'Note not found');
 	}
 
-	// Editing is author-only. A shared company library is readable and movable by
-	// any member (see the notes list), but the author owns the text — this matches
-	// updateNote, which throws NoteNotOwnedError for anyone else and would reject
-	// every save from a non-author editor.
-	if (row.userId !== locals.user.id) {
-		throw error(404, 'Note not found');
-	}
-
+	const canEdit = row.userId === locals.user.id;
 	const locked = await database.noteHasSignatures(row.id);
+
+	let html = '';
+	if (noteService.isMarkdownFile(row.fileExtension || undefined) || row.fileExtension === '') {
+		try {
+			const blocks = await loadNoteBlocks(row);
+			html = parseCustomComponentsInHtml(
+				noteService.parseMarkdownContent(row.content || '', row.imageMap, {
+					blocks,
+					showMissing: canEdit
+				}).html,
+				{ apiUrl: config.apiUrl }
+			);
+		} catch (e) {
+			// A half-written frontmatter block: the editor's preview shows why.
+			const msg = e instanceof Error ? e.message : 'Could not render this note.';
+			html = `<p class="text-error">${msg.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`;
+		}
+	}
 
 	return {
 		note: {
@@ -56,10 +80,13 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			tags: row.tags,
 			updatedAt: row.updatedAt
 		},
+		html,
+		canEdit,
 		locked,
 		// Readers of the published note see "<you> is editing" while this is open.
-		live: liveEnabled(row.content)
-			? liveJoin(row.publicId, { user: locals.user, canManage: true, mode: 'editing' })
-			: null
+		live:
+			canEdit && liveEnabled(row.content)
+				? liveJoin(row.publicId, { user: locals.user, canManage: true, mode: 'editing' })
+				: null
 	};
 };

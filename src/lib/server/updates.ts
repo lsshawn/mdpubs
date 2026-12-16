@@ -12,6 +12,8 @@ import matter from 'gray-matter';
 export type Update = {
 	slug: string;
 	date: string;
+	/** Optional `time: 'HH:MM'` (Malaysia time), orders updates from the same day. */
+	time: string;
 	title: string;
 	summary: string;
 	id: string;
@@ -32,6 +34,7 @@ function parse(path: string, raw: string): Update {
 	return {
 		slug,
 		date,
+		time: String(data.time ?? ''),
 		title: String(data.title ?? slug),
 		summary: String(data.summary ?? ''),
 		id: String(data.mdpubs ?? ''),
@@ -42,7 +45,10 @@ function parse(path: string, raw: string): Update {
 export const updates: Update[] = Object.entries(files)
 	.map(([path, raw]) => parse(path, raw))
 	.filter((u) => u.id)
-	.sort((a, b) => b.date.localeCompare(a.date) || b.slug.localeCompare(a.slug));
+	.sort(
+		(a, b) =>
+			b.date.localeCompare(a.date) || b.time.localeCompare(a.time) || b.slug.localeCompare(a.slug)
+	);
 
 export function updateBySlug(slug: string): Update | null {
 	return updates.find((u) => u.slug === slug) ?? null;

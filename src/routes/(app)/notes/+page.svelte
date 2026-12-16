@@ -11,7 +11,6 @@
 	import { formatDate } from '#lib/helpers/index.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { FolderInput, MoreVertical, Pencil, PenLine, Search, Trash2, X } from 'lucide-svelte';
-	import type { Note } from '#lib/server/db/schema.js';
 
 	let { data } = $props();
 
@@ -147,46 +146,11 @@
 		};
 	};
 
-	// A list row, not a full `Note`: the load strips `content` (the whole body has
-	// no business in the list payload) and the modal fetches it over the API anyway.
-	let noteToView: (typeof data.notes)[0] | null = $state(null);
-	let viewModal: HTMLDialogElement;
-	type NoteContent = { html: string; content: string | null };
-	let noteContent = $state<NoteContent | null>(null);
-	let loadingNote = $state(false);
-	let viewMode: 'html' | 'markdown' = $state('html');
-
 	function showToast(message: string, type: 'success' | 'error') {
 		toast = { message, type };
 		setTimeout(() => {
 			toast = null;
 		}, 3000);
-	}
-
-	async function showViewModal(note: (typeof data.notes)[0]) {
-		noteToView = note;
-		viewModal?.showModal();
-		loadingNote = true;
-		noteContent = null;
-		viewMode = 'html';
-
-		try {
-			// Assuming an API endpoint exists to fetch a single note for the authenticated user
-			const res = await fetch(`/api/notes/${note.id}?parse=markdown`);
-			if (res.ok) {
-				const data = await res.json();
-				noteContent = { html: data.html, content: data.content };
-			} else {
-				const errorText = `Failed to load note. Status: ${res.status}`;
-				noteContent = { html: `<p class="text-error">${errorText}</p>`, content: errorText };
-			}
-		} catch (e) {
-			const errorText = 'An error occurred while fetching the note.';
-			noteContent = { html: `<p class="text-error">${errorText}</p>`, content: errorText };
-			console.error(e);
-		} finally {
-			loadingNote = false;
-		}
 	}
 
 	let deleting = $state(false);
@@ -330,11 +294,7 @@
 		};
 	};
 
-	/**
-	 * A note's own page: its editor when we authored it, otherwise the public view
-	 * (a colleague's note in a shared company library isn't ours to edit) or the
-	 * read-only modal when it's private and so has no public URL.
-	 */
+	/** Only the author edits; anyone else who can see a note opens it read-only. */
 	function canEdit(note: (typeof data.notes)[0]) {
 		return note.userId === data.user.id;
 	}
@@ -633,7 +593,7 @@
 								{#if canEdit(note)}
 									<li>
 										<a
-											href={resolve('/(app)/notes/[id]/edit', { id: note.publicId })}
+											href={`${resolve('/(app)/notes/[id]/edit', { id: note.publicId })}?mode=edit`}
 											class="flex items-center gap-2"
 										>
 											<Pencil class="h-4 w-4" />
@@ -787,7 +747,7 @@
 								-->
 								{#if canEdit(note)}
 									<a
-										href={resolve('/(app)/notes/[id]/edit', { id: note.publicId })}
+										href={`${resolve('/(app)/notes/[id]/edit', { id: note.publicId })}?mode=edit`}
 										class="btn btn-ghost btn-xs btn-square"
 										aria-label="Edit {note.title || 'Untitled'}"
 									>
@@ -1196,64 +1156,6 @@
 	</form>
 </dialog>
 
-<dialog
-	id="view_note_modal"
-	class="modal"
-	bind:this={viewModal}
-	onclose={() => {
-		noteToView = null;
-		noteContent = null;
-	}}
->
-	{#if noteToView}
-		<div class="modal-box w-11/12 max-w-5xl">
-			<div class="flex items-center gap-2">
-				<h3 class="text-lg font-bold">{noteToView?.title || 'Untitled'}</h3>
-				{@render visibilityBadge(noteToView)}
-			</div>
-
-			{#if loadingNote}
-				<div class="flex justify-center py-8">
-					<span class="loading loading-spinner loading-lg"></span>
-				</div>
-			{:else if noteContent}
-				<div class="tabs-boxed tabs my-4">
-					<button
-						class="tab"
-						class:tab-active={viewMode === 'html'}
-						onclick={() => (viewMode = 'html')}>Preview</button
-					>
-					<button
-						class="tab"
-						class:tab-active={viewMode === 'markdown'}
-						onclick={() => (viewMode = 'markdown')}>Markdown</button
-					>
-				</div>
-				<div class="max-h-[60vh] overflow-y-auto">
-					{#if viewMode === 'html'}
-						<div class="prose dark:prose-invert max-w-none">
-							<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-							{@html noteContent.html}
-						</div>
-					{:else}
-						<pre class="rounded-box bg-base-200 p-4 whitespace-pre-wrap"><code
-								>{noteContent.content ?? ''}</code
-							></pre>
-					{/if}
-				</div>
-			{/if}
-			<div class="modal-action">
-				<form method="dialog">
-					<button class="btn">Close</button>
-				</form>
-			</div>
-		</div>
-		<form method="dialog" class="modal-backdrop">
-			<button>close</button>
-		</form>
-	{/if}
-</dialog>
-
 {#snippet noteSnippet(note: (typeof data.notes)[0])}
 	<!--
 		Body excerpt, shown only while searching. Built server-side around the first
@@ -1285,45 +1187,24 @@
 
 {#snippet noteTitle(note: (typeof data.notes)[0])}
 	<!--
-		A private note has no public URL, so its title opens the read-only modal
-		instead. Both render as plain text that only underlines on hover — a list of
-		blue underlined links reads as noise when every row is one.
+		Every title opens the note's own page, in view mode: the author can switch
+		to editing there, a colleague reads it (private company notes included).
+		Plain text that only underlines on hover: a list of blue underlined links
+		reads as noise when every row is one.
 
 		The title carries inline markdown (`**bold**`, `*em*`, `code`, `~~del~~`),
 		rendered server-side into `titleHtml` by renderTitleMarkdown and limited to
 		those four tags. It is inline-only on purpose: a block parse would wrap the
 		title in <p> and break `truncate`. Empty titles fall back to 'Untitled'.
 	-->
-	{#if note.isPrivate}
-		<button
-			type="button"
-			class="block w-full truncate text-left font-medium hover:underline"
-			onclick={() => showViewModal(note)}
+	<a
+		href={resolve('/(app)/notes/[id]/edit', { id: note.publicId })}
+		class="block truncate font-medium hover:underline"
+	>
+		<span class="note-title"
+			>{#if note.titleHtml}{@html note.titleHtml}{:else}Untitled{/if}</span
 		>
-			<span class="note-title"
-				>{#if note.titleHtml}{@html note.titleHtml}{:else}Untitled{/if}</span
-			>
-		</button>
-	{:else}
-		<a
-			href={resolve('/(public)/[id]', { id: note.publicId })}
-			class="block truncate font-medium hover:underline"
-			target="_blank"
-			rel="noopener noreferrer"
-		>
-			<span class="note-title"
-				>{#if note.titleHtml}{@html note.titleHtml}{:else}Untitled{/if}</span
-			>
-		</a>
-	{/if}
-{/snippet}
-
-<!-- Only reads `isPrivate`, so it takes that rather than a whole `Note` — the
-	list rows no longer carry `content`. -->
-{#snippet visibilityBadge(note: Pick<Note, 'isPrivate'>)}
-	<div class={`badge ${note?.isPrivate ? 'badge-neutral' : 'badge-primary'}  badge-outline`}>
-		{note?.isPrivate ? 'private' : 'public'}
-	</div>
+	</a>
 {/snippet}
 
 <style>

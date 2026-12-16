@@ -1,7 +1,8 @@
 <script lang="ts">
 	import 'katex/dist/katex.min.css';
 	import { resolve } from '$app/paths';
-	import { beforeNavigate } from '$app/navigation';
+	import { beforeNavigate, replaceState } from '$app/navigation';
+	import { page } from '$app/state';
 	import { formatDateTime } from '#lib/helpers/index.js';
 	import { onMount } from 'svelte';
 	import { watchEmbedHeights } from '#lib/helpers/embed-frames.js';
@@ -49,7 +50,12 @@
 	let saveError = $state<string | null>(null);
 	let lastSavedAt = $state<Date | null>(null);
 
-	let previewHtml = $state('');
+	// Rendered with the page (see +page.server.ts), so view mode paints at once.
+	// svelte-ignore state_referenced_locally
+	let previewHtml = $state(data.html);
+	/** The text previewHtml was rendered from: no re-render until it changes. */
+	// svelte-ignore state_referenced_locally
+	let renderedContent = data.note.content;
 	let previewError = $state<string | null>(null);
 	let rendering = $state(false);
 
@@ -61,6 +67,26 @@
 	let showSource = $state(false);
 	/** On narrow screens the panes stack; this picks which one is showing. */
 	let mobilePane = $state<'write' | 'preview'>('write');
+
+	/**
+	 * View reads the note; edit slides the editor in on the left, beside the
+	 * preview on wide screens. Kept in `?mode=` so a link can open either. Only
+	 * the author gets edit. Switching is a shallow URL change, not a navigation:
+	 * nothing reloads and the unsaved-changes guard doesn't fire.
+	 */
+	// svelte-ignore state_referenced_locally
+	let mode = $state<'view' | 'edit'>(
+		data.canEdit && page.url.searchParams.get('mode') === 'edit' ? 'edit' : 'view'
+	);
+	function setMode(next: 'view' | 'edit') {
+		if (next === mode || (next === 'edit' && !data.canEdit)) return;
+		mode = next;
+		const url = new URL(page.url.href);
+		if (next === 'edit') url.searchParams.set('mode', 'edit');
+		else url.searchParams.delete('mode');
+		replaceState(url, page.state);
+		if (next === 'edit') requestAnimationFrame(() => textarea?.focus({ preventScroll: true }));
+	}
 
 	const AUTOSAVE_MS = 1500;
 	const PREVIEW_MS = 250;
@@ -77,7 +103,7 @@
 	let saveQueued = false;
 
 	async function save({ silent }: { silent: boolean }) {
-		if (data.locked) return;
+		if (data.locked || !data.canEdit) return;
 		if (saveInFlight) {
 			saveQueued = true;
 			return;
@@ -143,6 +169,7 @@
 				return;
 			}
 			previewHtml = payload.html ?? '';
+			renderedContent = body;
 			previewError = null;
 		} catch (e) {
 			previewError = e instanceof Error ? e.message : 'Preview failed';
@@ -160,9 +187,11 @@
 		void content;
 
 		clearTimeout(previewTimer);
-		previewTimer = setTimeout(renderPreview, PREVIEW_MS);
+		if (data.canEdit && content !== renderedContent) {
+			previewTimer = setTimeout(renderPreview, PREVIEW_MS);
+		}
 
-		if (!data.locked && content !== savedContent) {
+		if (!data.locked && data.canEdit && content !== savedContent) {
 			clearTimeout(saveTimer);
 			saveTimer = setTimeout(() => void save({ silent: true }), AUTOSAVE_MS);
 		}
@@ -171,11 +200,6 @@
 			clearTimeout(previewTimer);
 			clearTimeout(saveTimer);
 		};
-	});
-
-	// First paint: render what we loaded.
-	$effect(() => {
-		void renderPreview();
 	});
 
 	/** Warn before losing unsaved text — both in-app and on tab close. */
@@ -197,6 +221,7 @@
 	});
 
 	function onKeydown(e: KeyboardEvent) {
+		if (mode !== 'edit') return;
 		// Cmd/Ctrl+S — explicit save, which DOES create a version.
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
 			e.preventDefault();
@@ -349,7 +374,8 @@
 	}
 
 	let statusText = $derived.by(() => {
-		if (data.locked) return 'Signed — read only';
+		if (!data.canEdit) return 'Read only';
+		if (data.locked) return 'Signed, read only';
 		if (saveState === 'saving') return 'Saving…';
 		if (saveState === 'error') return saveError ?? 'Save failed';
 		if (dirty) return 'Unsaved changes';
@@ -360,11 +386,16 @@
 	let wordCount = $derived(content.trim() ? content.trim().split(/\s+/).length : 0);
 </script>
 
-<svelte:head><title>{title || 'Untitled'} — Edit</title></svelte:head>
+<svelte:head><title>{title || 'Untitled'}{mode === 'edit' ? ' · Edit' : ''}</title></svelte:head>
 <svelte:window on:keydown={onKeydown} />
 
+<!--
+	Layout stays put between modes. The header is the same row in both; the
+	toolbar and editor notices live inside the editor pane, which slides in from
+	the left (its width animates from 0), so the preview never jumps down. The
+	preview keeps one reading width (max-w-3xl) in both modes.
+-->
 <div class="flex h-[calc(100vh-4rem)] flex-col">
-	<!-- Header: identity, status, actions -->
 	<header class="flex flex-wrap items-center gap-2 border-b border-base-300 px-4 py-2">
 		<a href={resolve('/(app)/notes')} class="btn btn-ghost btn-sm" aria-label="Back to notes">←</a>
 
@@ -385,19 +416,38 @@
 			</p>
 		</div>
 
-		<!-- Pane switch (small screens only) -->
-		<div class="join lg:hidden">
-			<button
-				class="btn join-item btn-sm"
-				class:btn-active={mobilePane === 'write'}
-				onclick={() => (mobilePane = 'write')}>Write</button
-			>
-			<button
-				class="btn join-item btn-sm"
-				class:btn-active={mobilePane === 'preview'}
-				onclick={() => (mobilePane = 'preview')}>Preview</button
-			>
-		</div>
+		{#if data.canEdit}
+			<div class="join" role="group" aria-label="Mode">
+				<button
+					class="btn join-item btn-sm"
+					class:btn-active={mode === 'view'}
+					aria-pressed={mode === 'view'}
+					onclick={() => setMode('view')}>View</button
+				>
+				<button
+					class="btn join-item btn-sm"
+					class:btn-active={mode === 'edit'}
+					aria-pressed={mode === 'edit'}
+					onclick={() => setMode('edit')}>Edit</button
+				>
+			</div>
+		{/if}
+
+		<!-- Write / Preview, in edit mode on screens too narrow for both side by side. -->
+		{#if mode === 'edit'}
+			<div class="join lg:hidden">
+				<button
+					class="btn join-item btn-sm"
+					class:btn-active={mobilePane === 'write'}
+					onclick={() => (mobilePane = 'write')}>Write</button
+				>
+				<button
+					class="btn join-item btn-sm"
+					class:btn-active={mobilePane === 'preview'}
+					onclick={() => (mobilePane = 'preview')}>Preview</button
+				>
+			</div>
+		{/if}
 
 		{#if live}
 			<LivePresence room={live} />
@@ -406,99 +456,24 @@
 			href={resolve('/(public)/[id]', { id: data.note.publicId })}
 			target="_blank"
 			rel="noopener"
-			class="btn btn-ghost btn-sm">View</a
+			class="btn btn-ghost btn-sm">Open page</a
 		>
-		<button
-			class="btn btn-primary btn-sm"
-			disabled={data.locked || saveState === 'saving' || !dirty}
-			onclick={() => {
-				clearTimeout(saveTimer);
-				void save({ silent: false });
-			}}
-		>
-			{saveState === 'saving' ? 'Saving…' : 'Save version'}
-		</button>
+		{#if data.canEdit}
+			<button
+				class="btn btn-primary btn-sm"
+				disabled={data.locked || saveState === 'saving' || !dirty}
+				onclick={() => {
+					clearTimeout(saveTimer);
+					void save({ silent: false });
+				}}
+			>
+				{saveState === 'saving' ? 'Saving…' : 'Save version'}
+			</button>
+		{/if}
 	</header>
 
-	{#if data.locked}
-		<div role="alert" class="alert alert-warning m-3 py-2">
-			<span class="text-sm">
-				This document has been signed, so its text is locked to preserve what the signers agreed to.
-				Duplicate it to make a new version.
-			</span>
-		</div>
-	{/if}
-
-	{#if saveState === 'error' && saveError}
-		<div role="alert" class="alert alert-error m-3 py-2">
-			<span class="text-sm">{saveError}</span>
-			<button class="btn btn-ghost btn-xs" onclick={() => void save({ silent: false })}
-				>Retry</button
-			>
-		</div>
-	{/if}
-
-	{#if uploadError}
-		<div role="alert" class="alert alert-error m-3 py-2">
-			<span class="text-sm">{uploadError}</span>
-
-			<button class="btn btn-ghost btn-xs" onclick={() => (uploadError = null)}>Dismiss</button>
-		</div>
-	{/if}
-
-	<!-- Formatting toolbar -->
-	{#if !data.locked}
-		<div class="flex flex-wrap items-center gap-1 border-b border-base-300 px-3 py-1.5">
-			<button
-				class="btn btn-ghost btn-xs font-bold"
-				title="Bold (**)"
-				onclick={() => wrapSelection('**')}>B</button
-			>
-			<button
-				class="btn btn-ghost btn-xs italic"
-				title="Italic (_)"
-				onclick={() => wrapSelection('_')}>I</button
-			>
-			<button
-				class="btn btn-ghost btn-xs font-mono"
-				title="Inline code (`)"
-				onclick={() => wrapSelection('`')}>&lt;/&gt;</button
-			>
-			<div class="mx-1 h-4 w-px bg-base-300"></div>
-
-			<button class="btn btn-ghost btn-xs" title="Heading" onclick={() => prefixLines('## ')}
-				>H2</button
-			>
-
-			<button class="btn btn-ghost btn-xs" title="Bullet list" onclick={() => prefixLines('- ')}
-				>List</button
-			>
-
-			<button class="btn btn-ghost btn-xs" title="Quote" onclick={() => prefixLines('> ')}
-				>Quote</button
-			>
-
-			<button
-				class="btn btn-ghost btn-xs"
-				title="Code block"
-				onclick={() => insertAtCursor('\n```\n\n```\n')}>Block</button
-			>
-			<button class="btn btn-ghost btn-xs" title="Link" onclick={() => wrapSelection('[', '](url)')}
-				>Link</button
-			>
-			<div class="mx-1 h-4 w-px bg-base-300"></div>
-			<button class="btn btn-ghost btn-xs" title="Upload image or video" onclick={pickFiles}>
-				Upload
-			</button>
-			<span class="ml-auto text-xs text-base-content/50">
-				Paste or drop images and video · ⌘S to save a version
-			</span>
-		</div>
-	{/if}
-
-	<!-- Panes -->
-	<div class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-2">
-		<!-- Source -->
+	<div class="flex min-h-0 flex-1 overflow-hidden">
+		<!-- Editor: slides in from the left in edit mode. -->
 		<!--
 			role="group" satisfies the a11y rule for a drag/drop container. The drop
 			handler is a convenience only: the same upload is always reachable from the
@@ -507,8 +482,14 @@
 		<section
 			role="group"
 			aria-label="Markdown source"
-			class="relative min-h-0 border-base-300 lg:block lg:border-r"
-			class:hidden={mobilePane !== 'write'}
+			aria-hidden={mode !== 'edit'}
+			inert={mode !== 'edit'}
+			class="relative flex min-h-0 shrink-0 flex-col overflow-hidden border-base-300 bg-base-100 transition-[width] duration-300 ease-out motion-reduce:transition-none {mode !==
+			'edit'
+				? 'w-0'
+				: mobilePane === 'write'
+					? 'w-full border-r lg:w-1/2'
+					: 'w-0 lg:w-1/2 lg:border-r'}"
 			ondragover={(e) => {
 				e.preventDefault();
 				dragOver = true;
@@ -516,16 +497,100 @@
 			ondragleave={() => (dragOver = false)}
 			ondrop={onDrop}
 		>
-			<textarea
-				bind:this={textarea}
-				bind:value={content}
-				onpaste={onPaste}
-				onscroll={syncScroll}
-				readonly={data.locked}
-				spellcheck="false"
-				placeholder="# Start writing — markdown on the left, preview on the right."
-				class="h-full w-full resize-none border-0 bg-base-100 p-4 font-mono text-sm leading-relaxed text-base-content focus:outline-none"
-				class:opacity-60={data.locked}></textarea>
+			<!-- Fixed minimum width, so text doesn't rewrap on every frame of the slide. -->
+			<div class="flex min-h-0 w-full min-w-[20rem] flex-1 flex-col">
+				<div class="flex flex-wrap items-center gap-1 border-b border-base-300 px-3 py-1.5">
+					{#if !data.locked}
+						<button
+							class="btn btn-ghost btn-xs font-bold"
+							title="Bold (**)"
+							onclick={() => wrapSelection('**')}>B</button
+						>
+						<button
+							class="btn btn-ghost btn-xs italic"
+							title="Italic (_)"
+							onclick={() => wrapSelection('_')}>I</button
+						>
+						<button
+							class="btn btn-ghost btn-xs font-mono"
+							title="Inline code (`)"
+							onclick={() => wrapSelection('`')}>&lt;/&gt;</button
+						>
+						<div class="mx-1 h-4 w-px bg-base-300"></div>
+						<button class="btn btn-ghost btn-xs" title="Heading" onclick={() => prefixLines('## ')}
+							>H2</button
+						>
+						<button
+							class="btn btn-ghost btn-xs"
+							title="Bullet list"
+							onclick={() => prefixLines('- ')}>List</button
+						>
+						<button class="btn btn-ghost btn-xs" title="Quote" onclick={() => prefixLines('> ')}
+							>Quote</button
+						>
+						<button
+							class="btn btn-ghost btn-xs"
+							title="Code block"
+							onclick={() => insertAtCursor('\n```\n\n```\n')}>Block</button
+						>
+						<button
+							class="btn btn-ghost btn-xs"
+							title="Link"
+							onclick={() => wrapSelection('[', '](url)')}>Link</button
+						>
+						<div class="mx-1 h-4 w-px bg-base-300"></div>
+						<button class="btn btn-ghost btn-xs" title="Upload image or video" onclick={pickFiles}>
+							Upload
+						</button>
+					{/if}
+					<span class="ml-auto text-xs text-base-content/50">{rendering ? 'Rendering…' : ''}</span>
+					<label class="flex cursor-pointer items-center gap-1 text-xs">
+						<input type="checkbox" class="toggle toggle-xs" bind:checked={showSource} />
+						HTML
+					</label>
+				</div>
+
+				{#if data.locked}
+					<div role="alert" class="alert alert-warning m-3 py-2">
+						<span class="text-sm">
+							This document has been signed, so its text is locked to preserve what the signers
+							agreed to. Duplicate it to make a new version.
+						</span>
+					</div>
+				{/if}
+				{#if saveState === 'error' && saveError}
+					<div role="alert" class="alert alert-error m-3 py-2">
+						<span class="text-sm">{saveError}</span>
+						<button class="btn btn-ghost btn-xs" onclick={() => void save({ silent: false })}
+							>Retry</button
+						>
+					</div>
+				{/if}
+				{#if uploadError}
+					<div role="alert" class="alert alert-error m-3 py-2">
+						<span class="text-sm">{uploadError}</span>
+						<button class="btn btn-ghost btn-xs" onclick={() => (uploadError = null)}
+							>Dismiss</button
+						>
+					</div>
+				{/if}
+				{#if previewError}
+					<div role="alert" class="alert alert-warning m-3 py-2">
+						<span class="text-xs">{previewError}</span>
+					</div>
+				{/if}
+
+				<textarea
+					bind:this={textarea}
+					bind:value={content}
+					onpaste={onPaste}
+					onscroll={syncScroll}
+					readonly={data.locked}
+					spellcheck="false"
+					placeholder="# Start writing — markdown on the left, preview on the right."
+					class="min-h-0 w-full flex-1 resize-none border-0 bg-base-100 p-4 font-mono text-sm leading-relaxed text-base-content focus:outline-none"
+					class:opacity-60={data.locked}></textarea>
+			</div>
 
 			{#if dragOver && !data.locked}
 				<div
@@ -536,29 +601,14 @@
 			{/if}
 		</section>
 
-		<!-- Preview -->
+		<!-- Preview: the note as readers see it. Same place and width in both modes. -->
 		<section
-			class="flex min-h-0 flex-col overflow-hidden bg-base-100 lg:flex"
-			class:hidden={mobilePane !== 'preview'}
+			bind:this={previewEl}
+			aria-label="Preview"
+			class="min-h-0 min-w-0 flex-1 overflow-y-auto bg-base-100"
 		>
-			<div class="flex items-center gap-2 border-b border-base-300 px-3 py-1">
-				<span class="text-xs font-medium text-base-content/60">
-					Preview {rendering ? '· rendering…' : ''}
-				</span>
-				<label class="ml-auto flex cursor-pointer items-center gap-1 text-xs">
-					<input type="checkbox" class="toggle toggle-xs" bind:checked={showSource} />
-					HTML
-				</label>
-			</div>
-
-			{#if previewError}
-				<div role="alert" class="alert alert-warning m-3 py-2">
-					<span class="text-xs">{previewError}</span>
-				</div>
-			{/if}
-
-			<div bind:this={previewEl} class="min-h-0 flex-1 overflow-y-auto p-4 pb-24">
-				{#if showSource}
+			<div class="mx-auto max-w-3xl p-6 pb-24">
+				{#if showSource && mode === 'edit'}
 					<pre class="overflow-x-auto text-xs text-base-content"><code>{previewHtml}</code></pre>
 				{:else}
 					<!--
