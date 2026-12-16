@@ -5,13 +5,14 @@
  * note is rendered once per change and then served from Cloudflare's cache.
  * The key holds the note's version and updatedAt, read with one small query
  * on every request, so a save is visible on the very next load: no purge, no
- * stale window. Private and deleted notes never touch the cache, and the
- * response is the same for every reader of a public note, so it is safe to
- * share across viewers.
+ * stale window. A company note's key also counts its company's block saves,
+ * since a block edit changes how the note renders. Private and deleted notes
+ * never touch the cache, and the response is the same for every reader of a
+ * public note, so it is safe to share across viewers.
  */
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
-import { note } from '#lib/server/db/schema.js';
+import { note, orgBlock } from '#lib/server/db/schema.js';
 import { later } from '#lib/server/notify.js';
 
 /** Query parameters that change the response; everything else is ignored. */
@@ -33,14 +34,31 @@ export async function noteCacheKey(publicId: string, url: URL): Promise<Request 
 			version: note.version,
 			updatedAt: note.updatedAt,
 			isPrivate: note.isPrivate,
-			deletedAt: note.deletedAt
+			deletedAt: note.deletedAt,
+			orgId: note.orgId
 		})
 		.from(note)
 		.where(eq(note.publicId, publicId))
 		.limit(1);
 	if (!row || row.isPrivate || row.deletedAt) return null;
 	const shape = SHAPE.map((k) => `${k}=${url.searchParams.get(k) ?? ''}`).join('&');
-	const stamp = `${row.version ?? 1}-${row.updatedAt?.getTime() ?? 0}`;
+	let stamp = `${row.version ?? 1}-${row.updatedAt?.getTime() ?? 0}`;
+	// A company note may pull in company blocks: a block edit must show too.
+	if (row.orgId) {
+		// On a failed read, skip the cache rather than serve a stale render.
+		const b = await db
+			.select({
+				n: sql<number>`count(*)`,
+				saves: sql<number>`coalesce(sum(${orgBlock.version}), 0)`,
+				gone: sql<number>`count(${orgBlock.deletedAt})`
+			})
+			.from(orgBlock)
+			.where(eq(orgBlock.orgId, row.orgId))
+			.then(([r]) => r)
+			.catch(() => null);
+		if (!b) return null;
+		if (b.n) stamp += `-b${b.n}.${b.saves}.${b.gone}`;
+	}
 	return new Request(
 		`https://mdpubs.com/__note-cache/${encodeURIComponent(publicId)}/${stamp}?${shape}`
 	);

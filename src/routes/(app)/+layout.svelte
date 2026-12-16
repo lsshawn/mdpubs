@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import {
+		Blocks,
 		Building2,
 		CircleUser,
 		FileText,
@@ -42,7 +43,7 @@
 	}
 
 	/**
-	 * Sidebar nav. Company-scoped entries (Members, Company settings) appear only
+	 * Sidebar nav. Company-scoped entries (Members, Blocks, Company settings) appear only
 	 * in a company workspace. Personal shows just Notes — companies are reached
 	 * through the switcher above, so a "Companies" entry here was a second door to
 	 * the same place. API keys are per-user, not per-company, so they live in the
@@ -60,11 +61,17 @@
 						match: `/orgs/${activeOrg.id}/members`
 					},
 					{
+						label: 'Blocks',
+						href: `/orgs/${activeOrg.id}/blocks?org=${activeOrg.slug}`,
+						icon: Blocks,
+						match: `/orgs/${activeOrg.id}/blocks`
+					},
+					{
 						label: 'Company settings',
 						href: `/orgs/${activeOrg.id}`,
 						icon: Building2,
 						// Exact-match so "Company settings" isn't highlighted on the
-						// nested /members page, which has its own entry above.
+						// nested /members and /blocks pages, which have their own entries.
 						match: `/orgs/${activeOrg.id}`,
 						exact: true
 					}

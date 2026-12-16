@@ -18,6 +18,7 @@
  * can't be used as an anonymous markdown-rendering service, and so the stored
  * imageMap (which lives in the column, not the draft text) can be applied.
  */
+import { loadNoteBlocks } from '#lib/server/blocks.js';
 import { type RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireApiAuth, isAuthError } from '#lib/server/api/auth.js';
@@ -60,9 +61,15 @@ export async function POST(event: RequestEvent): Promise<Response> {
 			);
 		}
 
+		const blocks = await loadNoteBlocks({
+			id: existing.id,
+			orgId: existing.orgId,
+			content: validation.data.content
+		});
 		const { frontmatter, html, toc } = noteService.parseMarkdownContent(
 			validation.data.content,
-			existing.imageMap
+			existing.imageMap,
+			{ blocks, showMissing: true }
 		);
 
 		return Response.json({

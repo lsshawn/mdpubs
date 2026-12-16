@@ -33,6 +33,7 @@ import { keepReferencedImages } from '#lib/helpers/image-refs.js';
 import matter from 'gray-matter';
 import { marked } from 'marked';
 import { sanitizeNoteHtml } from '#lib/server/sanitize.js';
+import { planBlocks } from '#lib/helpers/block-markers.js';
 import markedMath from '#lib/server/marked-math.js';
 import markedFootnote from 'marked-footnote';
 import GithubSlugger from 'github-slugger';
@@ -818,7 +819,9 @@ export class NoteService {
 	// Parse markdown content
 	parseMarkdownContent(
 		content: string,
-		imageMap?: Record<string, string> | null
+		imageMap?: Record<string, string> | null,
+		/** Company blocks by name (loadNoteBlocks); markers render empty without them. */
+		options: { blocks?: Map<string, string>; showMissing?: boolean } = {}
 	): {
 		frontmatter: Record<string, unknown>;
 		markdownBody: string;
@@ -993,9 +996,14 @@ export class NoteService {
 		// breaks: true — single newlines render as <br> so contact/signature
 		// blocks written on consecutive lines don't collapse onto one line.
 		// Cleaned on every render, never on save (src/lib/server/sanitize.ts).
-		const html = sanitizeNoteHtml(
-			marked(markdownToRender, { renderer, gfm: true, breaks: true }) as string
-		);
+		const render = (md: string) =>
+			sanitizeNoteHtml(marked(md, { renderer, gfm: true, breaks: true }) as string);
+		// Company blocks (<!-- mdpubs-block: name -->): each renders through the
+		// same pass, then lands where its marker was. See src/lib/server/blocks.ts.
+		const blocks = planBlocks(markdownToRender, options.blocks ?? new Map(), render, {
+			showMissing: options.showMissing
+		});
+		const html = blocks.swap(render(blocks.markdown));
 
 		return {
 			frontmatter: parsed.data,

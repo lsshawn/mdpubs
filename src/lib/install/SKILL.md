@@ -1,6 +1,6 @@
 ---
 name: mdpubs
-description: Publish a proposal, contract, quote or agreement as a web page the client signs on their phone. Use when the user asks to make a document signable, send something to sign, get a signature, or publish with mdpubs, and to check who has signed.
+description: Publish a proposal, contract, quote or agreement as a web page the client signs on their phone. Use when the user asks to make a document signable, send something to sign, get a signature, or publish with mdpubs, to check who has signed, and to use, edit or create a company's reusable blocks (letterhead, standard terms).
 ---
 
 # mdpubs: documents your client signs on a phone
@@ -94,6 +94,57 @@ Rules:
 - End the frontmatter with a one-line key such as `mdpubs-sign: true`, never
   with a list. A list that is the last key is ignored.
 - Write for a phone: short paragraphs, small tables.
+
+## Company blocks: letterheads and other reusable parts
+
+A company on mdpubs can keep named blocks: a letterhead, payment terms, a
+signature section, a callout. A document filed under the company pulls one in
+with a marker on its own line:
+
+```markdown
+---
+title: Letter of Engagement for Acme
+mdpubs-company: cgpt
+---
+
+<!-- mdpubs-block: letterhead -->
+
+**To:** Acme Co
+```
+
+- Blocks only work in a document with `mdpubs-company: SLUG`, and only that
+  company's blocks. `mdpubs companies` lists the user's companies and slugs.
+- Before writing a document for a company, run `mdpubs blocks SLUG`. It prints
+  each block's `name`, `description` (when to use it) and `content`. Use a
+  block wherever one fits instead of retyping the letterhead, company details
+  or standard terms.
+- Parameters: `<!-- mdpubs-block: callout title="Pending" text="Figures to confirm" -->`
+  fills `{{title}}` and `{{text}}` in the block (`{{title|Note}}` has a
+  default). Values are plain text. Check the block's content for its slots.
+- The marker must be its own line, not inside a code block. A block can't
+  contain another block.
+- To change a block, fetch it, edit it, save it:
+
+  ```sh
+  mdpubs blocks cgpt letterhead > letterhead.html
+  # edit the file
+  mdpubs blocks cgpt letterhead --save letterhead.html
+  ```
+
+  A change shows up at once in every unsigned document using that block.
+  Signed documents keep the version they were signed with. Before you save
+  over an existing block, tell the user which block and what changes, and
+  get a yes.
+
+- To create one, write the markdown or HTML to a file and save it under a new
+  name (lowercase, digits, dashes) with
+  `--describe "Top of every client letter"`. Make a new block when the user
+  asks, or when the same section is being copied into a third document; ask
+  first in that case.
+- Block HTML is cleaned like any document: no scripts, `<style>` tags or
+  forms. Inline `style=""` works. Keep the HTML free of blank lines, or
+  markdown breaks it up. Images need a full `https://` URL.
+- The user can also see and edit blocks at `__ORIGIN__/orgs` under Blocks.
 
 ## 2. Publish
 

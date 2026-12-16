@@ -123,6 +123,65 @@ export const orgMember = sqliteTable(
 );
 
 /**
+ * Company blocks: named, reusable pieces of markdown/HTML (a letterhead, a
+ * terms section, a signature block) that any note filed under the company
+ * pulls in with `<!-- mdpubs-block: letterhead -->`. Rendered through the same
+ * sanitizer as the note around it; see src/lib/server/blocks.ts.
+ *
+ * Every save also writes an org_block_versions row. A signed note renders each
+ * block as it stood when its signing started, so editing a block restyles every
+ * draft but never a signed document. That is also why deleting a block is a
+ * soft delete: signed notes still reach its versions.
+ */
+export const orgBlock = sqliteTable(
+	'org_blocks',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => nanoid()),
+		orgId: text('org_id')
+			.notNull()
+			.references(() => organization.id, { onDelete: 'cascade' }),
+		// The marker name: lowercase letters, digits and dashes.
+		name: text('name').notNull(),
+		// When to use it. Shown in the UI and to AI agents listing blocks.
+		description: text('description').notNull().default(''),
+		content: text('content').notNull().default(''),
+		version: integer('version').notNull().default(1),
+		updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: CreatedAt,
+		updatedAt: UpdatedAt,
+		deletedAt: DeletedAt
+	},
+	(b) => ({
+		orgNameIdx: uniqueIndex('idx_org_blocks_org_name').on(b.orgId, b.name)
+	})
+);
+
+/** Every saved state of a block, append-only. */
+export const orgBlockVersion = sqliteTable(
+	'org_block_versions',
+	{
+		id: Id,
+		blockId: text('block_id')
+			.notNull()
+			.references(() => orgBlock.id, { onDelete: 'cascade' }),
+		version: integer('version').notNull(),
+		description: text('description').notNull().default(''),
+		content: text('content').notNull(),
+		createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+		// Text 'YYYY-MM-DD HH:MM:SS' (UTC), like signature_requests.created_at,
+		// so the two compare directly in SQL.
+		createdAt: text('created_at')
+			.notNull()
+			.default(sql`(current_timestamp)`)
+	},
+	(v) => ({
+		blockVersionIdx: uniqueIndex('idx_org_block_versions_block_version').on(v.blockId, v.version)
+	})
+);
+
+/**
  * Pending invitations to an org, keyed by EMAIL rather than user id — the whole
  * point is that the invitee may not have an MdPubs account yet.
  *
@@ -697,6 +756,8 @@ export type Webhook = typeof webhook.$inferSelect;
 export type Organization = typeof organization.$inferSelect;
 export type NewOrganization = typeof organization.$inferInsert;
 export type OrgMember = typeof orgMember.$inferSelect;
+export type OrgBlock = typeof orgBlock.$inferSelect;
+export type OrgBlockVersion = typeof orgBlockVersion.$inferSelect;
 export type NewOrgMember = typeof orgMember.$inferInsert;
 export type OrgInvite = typeof orgInvite.$inferSelect;
 export type NewOrgInvite = typeof orgInvite.$inferInsert;

@@ -13,7 +13,8 @@ import {
 } from '#lib/server/api/services/note.js';
 import { signService } from '#lib/server/api/services/sign.js';
 import { noteUrl } from '#lib/server/tokens.js';
-import { canManageNote } from '#lib/server/org.js';
+import { canManageNote, getOrgBySlug, getOrgRole } from '#lib/server/org.js';
+import { BlockInputError, listBlocks, listUserOrgs, saveBlock } from '#lib/server/org-blocks.js';
 import { notifyLive } from '#lib/server/live.js';
 import { commentData, emitWebhook } from '#lib/server/webhooks.js';
 import {
@@ -68,7 +69,8 @@ Rules:
 - Quote frontmatter values that contain ": ".
 - End the frontmatter with a one-line key such as mdpubs-sign: true, never with a list. A list that is the last key is ignored.
 - Write for a phone: short paragraphs, small tables.
-- Once anyone signs, the document locks and can't be edited. Get the wording right before the user sends the link.`;
+- Once anyone signs, the document locks and can't be edited. Get the wording right before the user sends the link.
+- Company documents (mdpubs-company: SLUG in the frontmatter) can pull in the company's reusable blocks, such as a letterhead or standard terms, with a line of its own: <!-- mdpubs-block: letterhead -->. Call list_blocks first and use a block wherever one fits instead of retyping it.`;
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
 
@@ -169,8 +171,46 @@ export const tools = [
 			required: ['id', 'comment_id']
 		},
 		annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
+	},
+	{
+		name: 'list_blocks',
+		title: 'List company blocks',
+		description:
+			'A company\'s reusable blocks (letterhead, standard terms, signature sections): name, when to use it, and content. A document with mdpubs-company: SLUG pulls one in with a line <!-- mdpubs-block: NAME -->; parameters fill {{key}} slots: <!-- mdpubs-block: NAME key="value" -->. Without company, lists the companies you belong to.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				company: { type: 'string', description: 'The company slug, as in mdpubs-company.' }
+			}
+		},
+		annotations: { readOnlyHint: true }
+	},
+	{
+		name: 'save_block',
+		title: 'Create or update a company block',
+		description:
+			'Save a reusable block for a company. Saving over an existing block changes every unsigned document that uses it at once (signed ones keep their version), so tell the user what changes and get a yes first. Content is markdown or HTML; inline style works, scripts and <style> are removed. Keep HTML free of blank lines.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				company: { type: 'string', description: 'The company slug.' },
+				name: { type: 'string', description: 'Lowercase letters, digits and dashes.' },
+				content: { type: 'string', description: 'The whole block.' },
+				description: { type: 'string', description: 'When to use it, one line.' }
+			},
+			required: ['company', 'name', 'content']
+		},
+		annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
 	}
 ];
+
+/** The company with this slug, if the user is a member. */
+async function memberOrg(user: User, slug: unknown) {
+	if (typeof slug !== 'string' || !slug) return null;
+	const org = await getOrgBySlug(slug);
+	if (!org || org.deletedAt || !(await getOrgRole(org.id, user.id))) return null;
+	return org;
+}
 
 /** A document the user may moderate: their own, or one of a company they own or run. */
 async function managedNote(user: User, id: unknown) {
@@ -336,11 +376,47 @@ export async function callTool(
 				return ok(reopen ? 'Thread reopened.' : 'Thread resolved.');
 			}
 
+			case 'list_blocks': {
+				if (!args.company) {
+					const orgs = await listUserOrgs(user.id);
+					return ok(
+						orgs.length
+							? `Your companies: ${orgs.map((o) => `${o.slug} (${o.name})`).join(', ')}. Call list_blocks with one of these slugs.`
+							: 'You are not in any company, so there are no blocks.'
+					);
+				}
+				const org = await memberOrg(user, args.company);
+				if (!org) return fail(`No company "${String(args.company)}" that you belong to.`);
+				const blocks = await listBlocks(org.id);
+				if (!blocks.length) return ok(`${org.slug} has no blocks yet.`);
+				return ok(
+					blocks
+						.map(
+							(b) =>
+								`## ${b.name} (v${b.version})\n${b.description || '(no description)'}\nUse: <!-- mdpubs-block: ${b.name} -->\n\n${b.content}`
+						)
+						.join('\n\n---\n\n')
+				);
+			}
+
+			case 'save_block': {
+				const org = await memberOrg(user, args.company);
+				if (!org) return fail(`No company "${String(args.company)}" that you belong to.`);
+				const block = await saveBlock(org.id, user.id, String(args.name ?? ''), {
+					content: args.content,
+					description: args.description
+				});
+				return ok(
+					`Saved ${block.name} as version ${block.version}. Use it with <!-- mdpubs-block: ${block.name} -->.`
+				);
+			}
+
 			default:
 				return fail(`Unknown tool: ${name}`);
 		}
 	} catch (e) {
 		if (e instanceof NoteLockedError) return fail(e.message);
+		if (e instanceof BlockInputError) return fail(e.message);
 		if (e instanceof CommentError) return fail(e.message);
 		if (e instanceof InvalidFrontmatterError) return fail(e.message);
 		if (e instanceof InvalidAccountError) return fail(e.message);

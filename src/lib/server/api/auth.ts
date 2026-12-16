@@ -210,6 +210,11 @@ async function withinScope(
 		}
 		return auth;
 	}
+	// Its own company's blocks, for any member: the route checks the company
+	// is this key's.
+	if (event.route.id?.startsWith('/api/orgs/[slug]/blocks')) return auth;
+	// The list of companies, which for this key is just its own.
+	if (event.route.id === '/api/orgs') return auth;
 	if (event.route.id?.startsWith('/api/webhooks')) {
 		return Response.json(
 			{

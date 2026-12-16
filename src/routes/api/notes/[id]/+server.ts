@@ -26,6 +26,7 @@ import { notifyLive } from '#lib/server/live.js';
 import { emitWebhook } from '#lib/server/webhooks.js';
 import { cachedNote, noteCacheKey, storeNote } from '#lib/server/api/note-cache.js';
 import { managesNote } from '#lib/server/guests.js';
+import { loadNoteBlocks } from '#lib/server/blocks.js';
 import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
 
 const noteService = new NoteService();
@@ -84,9 +85,15 @@ export async function GET(event: RequestEvent): Promise<Response> {
 				const mainNote = isAdmin
 					? await noteService.getNoteByIdAdmin(noteId)
 					: await noteService.getNoteById(noteId, user?.id);
+				const blocks = await loadNoteBlocks({
+					id: mainNote.id,
+					orgId: mainNote.orgId,
+					content: noteVersion.content
+				});
 				const { frontmatter, markdownBody, html } = noteService.parseMarkdownContent(
 					noteVersion.content || '',
-					mainNote.imageMap
+					mainNote.imageMap,
+					{ blocks, showMissing: manages }
 				);
 				if (only === 'frontmatter') return json(frontmatter);
 				return json({ ...noteVersion, frontmatter, markdownBody, html });
@@ -119,9 +126,11 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			(parseMarkdown || only === 'frontmatter') &&
 			(note.fileExtension === '' || noteService.isMarkdownFile(note.fileExtension || undefined))
 		) {
+			const blocks = only === 'frontmatter' ? undefined : await loadNoteBlocks(note);
 			const { frontmatter, markdownBody, html, toc } = noteService.parseMarkdownContent(
 				note.content || '',
-				note.imageMap
+				note.imageMap,
+				{ blocks, showMissing: manages }
 			);
 			if (only === 'frontmatter') return respond(json(frontmatter));
 			return respond(json({ ...note, frontmatter, markdownBody, toc, html }));

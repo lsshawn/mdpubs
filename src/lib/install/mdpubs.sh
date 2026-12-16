@@ -7,6 +7,10 @@
 #   mdpubs comments FILE.md            comments on the document, as JSON
 #   mdpubs reply FILE.md COMMENT_ID TEXT    answer a comment
 #   mdpubs resolve FILE.md COMMENT_ID [--reopen]
+#   mdpubs companies                   companies you belong to (their slugs)
+#   mdpubs blocks COMPANY              the company's reusable blocks, as JSON
+#   mdpubs blocks COMPANY NAME         one block's content
+#   mdpubs blocks COMPANY NAME --save FILE [--describe TEXT]   create or update
 #   mdpubs update           get the latest CLI and skill
 #   mdpubs whatsnew [--full|--all|--check]  mdpubs updates since you last looked
 #   mdpubs logout           forget this machine's token
@@ -212,6 +216,34 @@ cmd_resolve() {
 	echo "$done_msg"
 }
 
+# Company blocks: markdown/HTML that notes filed under the company pull in
+# with a `<!-- mdpubs-block: NAME -->` line. Each save is a new version.
+cmd_blocks() {
+	usage="usage: mdpubs blocks COMPANY [NAME [--save FILE [--describe TEXT]]]"
+	company="${1:-}"
+	[ -n "$company" ] || die "$usage"
+	require_auth
+	if [ -z "${2:-}" ]; then
+		request "$ORIGIN/api/orgs/$company/blocks"
+		return
+	fi
+	name="$2"
+	if [ -z "${3:-}" ]; then
+		request "$ORIGIN/api/orgs/$company/blocks/$name?format=raw"
+		return
+	fi
+	[ "$3" = --save ] && [ -n "${4:-}" ] && [ -f "$4" ] || die "$usage"
+	json="{\"content\":\"$(json_escape < "$4")\""
+	if [ "${5:-}" = --describe ]; then
+		[ -n "${6:-}" ] || die "$usage"
+		json="$json,\"description\":\"$(printf '%s' "$6" | json_escape)\""
+	fi
+	res=$(printf '%s}' "$json" | request -X PUT -H 'content-type: application/json' --data-binary @- \
+		"$ORIGIN/api/orgs/$company/blocks/$name")
+	version=$(printf '%s' "$res" | sed -n 's/.*"version":\([0-9]*\).*/\1/p')
+	echo "Saved block $name (version $version). Use it with: <!-- mdpubs-block: $name -->"
+}
+
 # Same files the installer fetches, without logging in again.
 cmd_update() {
 	self=$(command -v mdpubs 2>/dev/null || echo "$HOME/.local/bin/mdpubs")
@@ -291,7 +323,9 @@ case "${1:-}" in
 	comments) shift; cmd_comments "$@" ;;
 	reply) shift; cmd_reply "$@" ;;
 	resolve) shift; cmd_resolve "$@" ;;
+	companies) require_auth; request "$ORIGIN/api/orgs" ;;
+	blocks) shift; cmd_blocks "$@" ;;
 	update) cmd_update ;;
 	whatsnew) shift; cmd_whatsnew "$@" ;;
-	*) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 1 ;;
+	*) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac
