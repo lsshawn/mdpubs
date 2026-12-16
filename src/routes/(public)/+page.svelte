@@ -594,6 +594,7 @@
 			<a href={resolve('/(public)/templates')}>Contract templates</a> ·
 			<a href={resolve('/(public)/alternatives')}>Alternatives</a> ·
 			<a href={resolve('/(public)/guides')}>Guides</a> ·
+			<a href={resolve('/(public)/updates')}>Updates</a> ·
 			<a href={resolve('/(public)/privacy')}>Privacy</a> ·
 			<a href={resolve('/(public)/terms')}>Terms</a>
 		</p>

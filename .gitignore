@@ -45,3 +45,6 @@ vite.config.ts.timestamp-*
 
 # Playwright e2e scratch (database, traces)
 /e2e/.tmp
+
+# promo-video renders
+promo/*/out/
