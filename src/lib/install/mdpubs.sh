@@ -8,6 +8,7 @@
 #   mdpubs reply FILE.md COMMENT_ID TEXT    answer a comment
 #   mdpubs resolve FILE.md COMMENT_ID [--reopen]
 #   mdpubs update           get the latest CLI and skill
+#   mdpubs whatsnew [--full|--all|--check]  mdpubs updates since you last looked
 #   mdpubs logout           forget this machine's token
 #
 # The token lives in ~/.config/mdpubs/auth-header and is passed to curl with
@@ -224,6 +225,64 @@ cmd_update() {
 	echo "Updated the CLI at $self"
 }
 
+# What changed on mdpubs since this machine last looked. Reads $ORIGIN/updates.md,
+# whose items start `## YYYY-MM-DD: Title`. The date last seen is kept in
+# $CONFIG_DIR/last-update (the /updates copy-paste prompt uses the same file).
+#   (none)   list the new ones, then mark them seen
+#   --full   the same, with each update's whole text (for an AI to read)
+#   --all    every update, seen or not; marks nothing
+#   --check  one line if there is anything new, else nothing; marks nothing.
+#            For hooks: quiet on any error, and the first run only records
+#            today's newest so a new install doesn't get the whole backlog.
+cmd_whatsnew() {
+	mode="${1:-list}"
+	seen_file="$CONFIG_DIR/last-update"
+	seen=$(cat "$seen_file" 2>/dev/null || true)
+	if [ "$mode" = --check ]; then
+		feed=$(curl -fsS --max-time 4 "$ORIGIN/updates.md" 2>/dev/null) || exit 0
+	else
+		feed=$(curl -fsS "$ORIGIN/updates.md") || die "could not reach $ORIGIN"
+	fi
+	newest=$(printf '%s\n' "$feed" | sed -n 's/^## \([0-9-]\{10\}\): .*/\1/p' | sort -r | head -n 1)
+	[ -n "$newest" ] || { [ "$mode" = --check ] && exit 0; die "no updates found at $ORIGIN/updates.md"; }
+	[ "$mode" = --all ] && seen=""
+
+	if [ "$mode" = --check ]; then
+		if [ -z "$seen" ]; then
+			mkdir -p "$CONFIG_DIR" && printf '%s\n' "$newest" > "$seen_file"
+			exit 0
+		fi
+		n=$(printf '%s\n' "$feed" | awk -v seen="$seen" '/^## [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]: / { if (substr($2, 1, 10) > seen) n++ } END { print n + 0 }')
+		[ "$n" -gt 0 ] || exit 0
+		[ "$n" = 1 ] && what="1 mdpubs update" || what="$n mdpubs updates"
+		echo "$what since you last looked. Run \`mdpubs whatsnew\` to read them."
+		exit 0
+	fi
+
+	out=$(printf '%s\n' "$feed" | awk -v seen="$seen" -v full="$([ "$mode" = --full ] && echo 1)" '
+		/^## [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]: / {
+			on = substr($2, 1, 10) > seen; para = 0
+			if (on) { n++; if (full) print; else { sub(/^## /, ""); print "" ; print } }
+			next
+		}
+		!on { next }
+		full { print; next }
+		/^On the web: / { sub(/^On the web: /, "  "); print; next }
+		/^$/ { next }
+		!para { print "  " $0; para = 1 }
+	')
+	if [ -z "$(printf '%s' "$out" | tr -d '[:space:]')" ]; then
+		echo "Nothing new since ${seen}. All updates: $ORIGIN/updates"
+	else
+		[ -n "$seen" ] && echo "New on mdpubs since ${seen}:" || echo "Everything on mdpubs so far:"
+		printf '%s\n' "$out"
+		[ "$mode" = --full ] || echo; [ "$mode" = --full ] || echo "Whole text: mdpubs whatsnew --full"
+	fi
+	if [ "$mode" != --all ]; then
+		mkdir -p "$CONFIG_DIR" && printf '%s\n' "$newest" > "$seen_file"
+	fi
+}
+
 case "${1:-}" in
 	login) cmd_login ;;
 	logout) rm -f "$AUTH" "$PENDING"; echo "Logged out. Revoke the token at $ORIGIN/account too if this machine is gone." ;;
@@ -233,5 +292,6 @@ case "${1:-}" in
 	reply) shift; cmd_reply "$@" ;;
 	resolve) shift; cmd_resolve "$@" ;;
 	update) cmd_update ;;
-	*) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 1 ;;
+	whatsnew) shift; cmd_whatsnew "$@" ;;
+	*) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac

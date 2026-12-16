@@ -9,7 +9,7 @@ export function catchUpPrompt(origin: string): string {
 	return `Catch me up on mdpubs (${origin}) and check if it fits my work. Keep each step short.
 
 1. What's new
-Read ${origin}/updates.md. The date I last caught up is in ~/.config/mdpubs/last-update (no file means never). Tell me what changed since then, newest first, one or two lines each, and what it means for me. Skip anything older.
+If the mdpubs command exists, run mdpubs whatsnew --full: it shows what changed since I last looked and marks it seen. Otherwise read ${origin}/updates.md, and use the date in ~/.config/mdpubs/last-update (no file means never) to skip what I've seen. Tell me what changed, newest first, one or two lines each, and what it means for me.
 
 2. Update
 - Claude Code with the mdpubs plugin: tell me to run /plugin marketplace update mdpubs (you can't run slash commands).
@@ -17,7 +17,7 @@ Read ${origin}/updates.md. The date I last caught up is in ~/.config/mdpubs/last
 - Gemini CLI: it updates itself.
 - Otherwise, if the mdpubs command exists, run mdpubs update.
 - If mdpubs isn't installed, point me to ${origin}/updates and stop here.
-Then save the newest update's date to ~/.config/mdpubs/last-update. In a chat with no files or terminal, skip this step and the next.
+If you read updates.md yourself in step 1, save the newest update's date to ~/.config/mdpubs/last-update. In a chat with no files or terminal, skip this step and the next.
 
 3. Look at how I work
 Don't change anything yet. Look at this folder and its recent history: git log, and the names and dates of files from the last 90 days. Look for documents that go to someone else and come back for changes: proposals, quotes, contracts, reports. Signs of it: several PDF or DOCX copies of one document (v2, final, final-2), a script that renders PDFs, or notes about sending a document for comments or signature.

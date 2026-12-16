@@ -151,6 +151,13 @@ under the company's settings at `__ORIGIN__/orgs`.
 here is missing from `mdpubs` or the user asks for something this skill
 doesn't cover.
 
+`mdpubs whatsnew` lists what changed on mdpubs since this machine last looked,
+and marks it seen. Run it when the user asks what's new, or when a session
+start note says there are updates. Tell the user in a line or two what each
+one means for them, and run `mdpubs update` if the list mentions a feature
+this skill doesn't cover yet. `mdpubs whatsnew --full` prints the whole text.
+Don't bring updates up on your own in the middle of other work.
+
 ## Errors
 
 - "not logged in" or "revoked": run `mdpubs login`, show the user the link it
