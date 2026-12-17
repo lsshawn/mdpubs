@@ -53,7 +53,8 @@
 		noteId,
 		initialState,
 		pdfUrl = null,
-		onSigned
+		onSigned,
+		extras = true
 	}: {
 		apiUrl: string;
 		noteId: string;
@@ -63,6 +64,9 @@
 		/** Notify the page when this panel records a signature, so other sign
 		 *  surfaces (inline boxes, count) refresh without a page reload. */
 		onSigned?: (s: SignState) => void;
+		/** Show the PDF and Audit buttons beside Sign. Markdown pubs turn this off:
+		 *  print and audit sit with the page's small round buttons instead. */
+		extras?: boolean;
 	} = $props();
 
 	let signState = $state<SignState>(initialState);
@@ -90,7 +94,7 @@
 		}
 	}
 
-	async function openAudit() {
+	export async function openAudit() {
 		auditOpen = true;
 		auditLoading = true;
 		try {
@@ -331,7 +335,7 @@
 	}
 </script>
 
-<!-- Control cluster: a prominent Sign button, plus Download PDF and Audit trail. -->
+<!-- Control cluster: a prominent Sign button, plus Download PDF and Audit trail when `extras`. -->
 <div class="flex items-center gap-2">
 	<button
 		type="button"
@@ -346,23 +350,25 @@
 		{/if}
 	</button>
 
-	<button
-		type="button"
-		onclick={downloadPdf}
-		class="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-3 text-sm font-medium text-gray-700 shadow-xl ring-1 ring-gray-200 transition-colors hover:text-gray-900"
-		title="Download or print as PDF"
-	>
-		⬇ PDF
-	</button>
+	{#if extras}
+		<button
+			type="button"
+			onclick={downloadPdf}
+			class="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-3 text-sm font-medium text-gray-700 shadow-xl ring-1 ring-gray-200 transition-colors hover:text-gray-900"
+			title="Download or print as PDF"
+		>
+			⬇ PDF
+		</button>
 
-	<button
-		type="button"
-		onclick={openAudit}
-		class="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-3 text-sm font-medium text-gray-700 shadow-xl ring-1 ring-gray-200 transition-colors hover:text-gray-900"
-		title="View the signing audit trail"
-	>
-		🕓 Audit
-	</button>
+		<button
+			type="button"
+			onclick={openAudit}
+			class="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-3 text-sm font-medium text-gray-700 shadow-xl ring-1 ring-gray-200 transition-colors hover:text-gray-900"
+			title="View the signing audit trail"
+		>
+			🕓 Audit
+		</button>
+	{/if}
 </div>
 
 {#if auditOpen}

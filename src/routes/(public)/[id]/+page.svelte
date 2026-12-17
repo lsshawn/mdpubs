@@ -9,7 +9,8 @@
 		Minimize2,
 		ChevronDown,
 		ChevronUp,
-		History
+		History,
+		ScrollText
 	} from 'lucide-svelte';
 	import { fade } from 'svelte/transition';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -1177,6 +1178,17 @@
 									{#if data.history}
 										{@render historyButton()}
 									{/if}
+									{#if data.signState?.enabled && !isHtml && !showDiffs}
+										<button
+											type="button"
+											class="inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-full bg-base-100/85 px-2 text-base-content/70 ring-1 ring-base-content/10 backdrop-blur ring-inset hover:text-base-content"
+											aria-label="Audit trail: who signed, when and from where"
+											data-tip="Audit trail: who signed, when and from where"
+											onclick={() => signPanelRef?.openAudit()}
+										>
+											<ScrollText size={16} />
+										</button>
+									{/if}
 								{/snippet}
 								{#snippet historyButton()}
 									<button
@@ -1270,6 +1282,7 @@
 			noteId={data.noteId}
 			initialState={data.signState}
 			onSigned={onSignedShared}
+			extras={false}
 		/>
 	</div>
 	<!-- Print-only Certificate of Completion, appended after the document when
