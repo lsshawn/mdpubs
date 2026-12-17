@@ -6,6 +6,7 @@ import { and, eq, or, like, sql, isNull, desc, inArray } from 'drizzle-orm';
 import { canManageOrg, canReopenSigning, getOrgRole } from '#lib/server/org.js';
 import { deleteFolder } from '#lib/server/storage.js';
 import { sharedWithUser } from '#lib/server/guests.js';
+import { assignedTo } from '#lib/server/notify.js';
 import {
 	renderTitleMarkdown,
 	highlightTitleHtml,
@@ -268,9 +269,19 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	// Pages other people shared with this user as a guest: personal view only.
 	const shared = !activeOrg && !query && page === 1 ? await sharedWithUser(locals.user.email) : [];
+	// Open threads that tag this user: they need an answer.
+	const needs =
+		!activeOrg && !query && page === 1 ? await assignedTo(locals.user.email, locals.user.id) : [];
 
 	return {
 		shared,
+		needs: needs.map((n) => ({
+			id: n.id,
+			publicId: n.publicId,
+			title: n.title,
+			about: n.about,
+			by: n.by
+		})),
 		managesActiveOrg,
 		// `titleHtml` is the title's inline markdown, rendered and allowlisted here
 		// rather than in the component: it is injected with {@html}, so it must be

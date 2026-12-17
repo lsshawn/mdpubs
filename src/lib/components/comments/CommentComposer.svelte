@@ -41,6 +41,8 @@
 </script>
 
 <script lang="ts">
+	import { fly } from 'svelte/transition';
+
 	type Props = {
 		/** The signed-in viewer's name, or null for a guest. */
 		viewerName: string | null;
@@ -54,6 +56,8 @@
 		focus?: boolean;
 		/** Who can be @mentioned. `emailed`: they'll get an email about it. */
 		people?: { name: string; emailed: boolean }[];
+		/** The viewer can manage the note: a tagged new email also becomes a guest. */
+		manager?: boolean;
 		onsubmit: (input: {
 			body: string;
 			name?: string;
@@ -70,6 +74,7 @@
 		focus = true,
 		draftKey,
 		people = [],
+		manager = false,
 		onsubmit,
 		oncancel
 	}: Props = $props();
@@ -109,19 +114,31 @@
 	/** The caret where the list was closed with Escape; it stays closed there. */
 	let dismissed = $state(-1);
 	const mentionQuery = $derived.by(() => {
-		if (!people.length || caret === dismissed) return null;
-		const m = /(?:^|\s)@([^\s@]{0,30}(?: [^\s@]{0,30})?)$/.exec(body.slice(0, caret));
-		return m ? m[1] : null;
+		if (caret === dismissed) return null;
+		// "@ann" or "@ann le" (a name), or "@ann@corp.com" (a new person by email).
+		const m = /(?:^|\s)@([^\s@]{0,30}(?: [^\s@]{0,30})?|[^\s@,;]{1,60}@[^\s@,;]{0,80})$/.exec(
+			body.slice(0, caret)
+		);
+		if (!m || (!people.length && !m[1].includes('@'))) return null;
+		return m[1];
 	});
-	const matches = $derived.by(() => {
+	type Option = { value: string; emailed: boolean; fresh: boolean };
+	const matches = $derived.by((): Option[] => {
 		if (mentionQuery === null) return [];
 		const q = mentionQuery.toLowerCase();
-		return people
+		const out: Option[] = people
 			.filter((p) => {
 				const l = p.name.toLowerCase();
 				return l.startsWith(q) || l.includes(` ${q}`);
 			})
-			.slice(0, 5);
+			.slice(0, 5)
+			.map((p) => ({ value: p.name, emailed: p.emailed, fresh: false }));
+		// A whole email address that nobody on the note has: offer to tag it.
+		// Only people who manage the note can, so nobody can send mail to strangers from here.
+		if (manager && /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]*[^\s@,;.]$/.test(q)) {
+			out.push({ value: q, emailed: true, fresh: true });
+		}
+		return out;
 	});
 	function trackCaret() {
 		if (area) caret = area.selectionStart ?? body.length;
@@ -150,7 +167,7 @@
 		} else if ((e.key === 'Enter' && !e.metaKey && !e.ctrlKey) || e.key === 'Tab') {
 			e.preventDefault();
 			e.stopPropagation();
-			mention(matches[Math.min(pick, matches.length - 1)].name);
+			mention(matches[Math.min(pick, matches.length - 1)].value);
 		} else if (e.key === 'Escape') {
 			e.stopPropagation();
 			dismissed = caret;
@@ -249,23 +266,36 @@
 			if (!guest || name) autofocus(node);
 		}}></textarea>
 	{#if matches.length}
-		<ul class="mc-mentions" role="listbox" aria-label="Mention someone">
-			{#each matches as person, i (person.name)}
-				<li role="option" aria-selected={i === pick}>
-					<button
-						type="button"
-						class:mc-picked={i === pick}
-						onmousedown={(e) => {
-							e.preventDefault();
-							mention(person.name);
-						}}
-						>@{person.name}{#if !person.emailed}<span class="mc-noemail">
-								· no email, won't be notified</span
-							>{/if}</button
-					>
-				</li>
-			{/each}
-		</ul>
+		<div class="mc-pop" role="presentation" transition:fly={{ y: -6, duration: 140 }}>
+			<p class="mc-pop-head">{matches.some((m) => m.fresh) ? 'Tag by email' : 'Mention someone'}</p>
+			<ul role="listbox" aria-label="Mention someone">
+				{#each matches as person, i (person.value)}
+					<li role="option" aria-selected={i === pick}>
+						<button
+							type="button"
+							class:mc-picked={i === pick}
+							onmousedown={(e) => {
+								e.preventDefault();
+								mention(person.value);
+							}}
+						>
+							<span class="mc-avatar" aria-hidden="true"
+								>{person.fresh ? '@' : person.value[0]}</span
+							>
+							<span class="mc-opt">
+								<span class="mc-opt-name">{person.fresh ? person.value : `@${person.value}`}</span>
+								{#if person.fresh}
+									<span class="mc-noemail">Gets an email and is added as a guest</span>
+								{:else if !person.emailed}
+									<span class="mc-noemail">No email, won't be notified</span>
+								{/if}
+							</span>
+						</button>
+					</li>
+				{/each}
+			</ul>
+			<p class="mc-pop-foot">↑↓ to move · Enter to pick · Esc to close</p>
+		</div>
 	{/if}
 	{#if error}
 		<p class="mc-error">{error}</p>
@@ -380,30 +410,76 @@
 		opacity: 0.35;
 		cursor: default;
 	}
-	.mc-mentions {
-		display: flex;
-		flex-direction: column;
-		margin-top: -0.25rem;
-		padding: 0.25rem;
-		border: 1px solid color-mix(in oklch, var(--color-base-content) 12%, transparent);
-		border-radius: 0.5rem;
+	.mc-pop {
+		margin-top: -0.125rem;
+		border: 1px solid color-mix(in oklch, var(--color-base-content) 18%, transparent);
+		border-radius: 0.75rem;
+		background: var(--color-base-100);
+		box-shadow: 0 10px 30px color-mix(in oklch, var(--color-base-content) 22%, transparent);
+		overflow: hidden;
 		font-size: 0.8125rem;
 	}
-	.mc-mentions button {
+	.mc-pop ul {
+		display: flex;
+		flex-direction: column;
+		padding: 0.25rem;
+	}
+	.mc-pop-head,
+	.mc-pop-foot {
+		padding: 0.3rem 0.6rem;
+		background: color-mix(in oklch, var(--color-base-content) 5%, transparent);
+		color: color-mix(in oklch, var(--color-base-content) 55%, transparent);
+		font-size: 0.6875rem;
+	}
+	.mc-pop-head {
+		border-bottom: 1px solid color-mix(in oklch, var(--color-base-content) 10%, transparent);
+		font-weight: 600;
+		letter-spacing: 0.03em;
+		text-transform: uppercase;
+	}
+	.mc-pop-foot {
+		border-top: 1px solid color-mix(in oklch, var(--color-base-content) 10%, transparent);
+	}
+	.mc-pop button {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
 		width: 100%;
-		padding: 0.2rem 0.4rem;
-		border-radius: 0.375rem;
+		padding: 0.3rem 0.4rem;
+		border-radius: 0.5rem;
 		text-align: left;
 		cursor: pointer;
+		transition: background-color 120ms ease;
 	}
-	.mc-mentions button.mc-picked,
-	.mc-mentions button:hover {
-		background: color-mix(in oklch, var(--color-base-content) 8%, transparent);
+	.mc-pop button.mc-picked,
+	.mc-pop button:hover {
+		background: color-mix(in oklch, #3c82f7 14%, transparent);
+	}
+	.mc-avatar {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 1.5rem;
+		height: 1.5rem;
+		border-radius: 999px;
+		background: color-mix(in oklch, var(--color-base-content) 12%, transparent);
+		font-size: 0.7rem;
+		font-weight: 600;
+		text-transform: uppercase;
+	}
+	.mc-opt {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.mc-opt-name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.mc-noemail {
-		margin-left: 0.35em;
-		color: color-mix(in oklch, var(--color-base-content) 45%, transparent);
-		font-size: 0.75rem;
+		color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
+		font-size: 0.6875rem;
 	}
 	.mc-hint {
 		margin-top: -0.25rem;

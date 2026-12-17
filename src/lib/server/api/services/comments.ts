@@ -24,7 +24,13 @@ import {
 import { canManageNote } from '#lib/server/org.js';
 import { sha256Hex } from '#lib/server/tokens.js';
 import { cleanAnchor, type CommentAnchor } from '#lib/helpers/comment-anchor.js';
-import { later, mentionable, queueCommentNotifications } from '#lib/server/notify.js';
+import {
+	later,
+	mentionable,
+	type Mentionable,
+	queueCommentNotifications,
+	taggedEmails
+} from '#lib/server/notify.js';
 
 export type CommentsConfig = {
 	enabled: boolean;
@@ -55,6 +61,8 @@ export type CommentDto = {
 	resolvedAt: number | null;
 	/** When its wording was last changed by its writer; null if never. */
 	editedAt: number | null;
+	/** Who a thread needs, by name. Set on the first comment from who it tags. */
+	assignees?: string[];
 	createdAt: number;
 };
 
@@ -64,7 +72,7 @@ export type CommentsState = CommentsConfig & {
 	/** The signed-in viewer, when there is one. */
 	viewer: { name: string; picture: string | null } | null;
 	comments: CommentDto[];
-	/** Who can be @mentioned: the owner and every commenter. `emailed`: they'll get an email. */
+	/** Who can be @mentioned: the owner, the guests and every commenter. `emailed`: they'll get an email. */
 	people: { name: string; emailed: boolean }[];
 };
 
@@ -183,12 +191,22 @@ export async function getCommentsState(note: Note, viewer: Viewer): Promise<Comm
 		.groupBy(noteCommentEdit.commentId);
 	const editedAt = new Map(edits.map((e) => [e.commentId, new Date(e.at * 1000)]));
 
+	const everyone = await mentionable(note);
 	// A reply whose thread was deleted goes with it.
 	const roots = new Set(rows.filter((r) => !r.c.parentId).map((r) => r.c.id));
 	const comments = rows
 		.filter((r) => !r.c.parentId || roots.has(r.c.parentId))
 		.map((r) =>
-			toDto(r.c, r.picture, note, viewer.user, keyHash, canModerate, editedAt.get(r.c.id) ?? null)
+			toDto(
+				r.c,
+				r.picture,
+				note,
+				viewer.user,
+				keyHash,
+				canModerate,
+				editedAt.get(r.c.id) ?? null,
+				assigneeNames(r.c, everyone, canModerate)
+			)
 		);
 
 	return {
@@ -201,8 +219,20 @@ export async function getCommentsState(note: Note, viewer: Viewer): Promise<Comm
 				? { name: viewer.embed.name, picture: null }
 				: null,
 		comments,
-		people: (await mentionable(note)).map((p) => ({ name: p.name, emailed: !!p.email }))
+		// A guest with no name is listed by the start of their email: managers only.
+		people: everyone
+			.filter((p) => canModerate || !p.bare)
+			.map((p) => ({ name: p.name, emailed: !!p.email }))
 	};
+}
+
+/** The names of who a thread needs. A guest listed only by email is shown to managers only. */
+function assigneeNames(c: NoteComment, everyone: Mentionable[], canModerate: boolean): string[] {
+	if (c.parentId || !c.assignees?.length) return [];
+	return c.assignees
+		.map((e) => everyone.find((p) => p.email === e))
+		.filter((p): p is Mentionable => !!p && (canModerate || !p.bare))
+		.map((p) => p.name);
 }
 
 function toDto(
@@ -212,7 +242,8 @@ function toDto(
 	user: User | null,
 	keyHash: string | null,
 	canModerate: boolean,
-	editedAt: Date | null = null
+	editedAt: Date | null = null,
+	assignees: string[] = []
 ): CommentDto {
 	const dto: CommentDto = {
 		id: c.id,
@@ -230,6 +261,7 @@ function toDto(
 		editedAt: millis(editedAt),
 		createdAt: c.createdAt.getTime()
 	};
+	if (!c.parentId) dto.assignees = assignees;
 	if (canModerate) {
 		dto.authorEmail = c.authorEmail;
 		dto.viewerId = c.viewerId ?? null;
@@ -341,11 +373,24 @@ export async function addComment(
 		}
 	}
 
+	// The first comment of a thread assigns whoever it tags. Replies never change that.
+	let assignees: string[] | null = null;
+	if (!parentId) {
+		const tagged = taggedEmails(
+			body,
+			await mentionable(note),
+			authorEmail,
+			await moderates(note, viewer)
+		);
+		if (tagged.length) assignees = tagged;
+	}
+
 	const [row] = await db
 		.insert(noteComment)
 		.values({
 			noteId: note.id,
 			parentId,
+			assignees,
 			anchor,
 			body,
 			userId: viewer.user?.id ?? null,
@@ -360,7 +405,16 @@ export async function addComment(
 	later(queueCommentNotifications(note, row), 'Comment notifications');
 
 	const canModerate = await moderates(note, viewer);
-	return toDto(row, viewer.user?.picture ?? null, note, viewer.user, authorKeyHash, canModerate);
+	return toDto(
+		row,
+		viewer.user?.picture ?? null,
+		note,
+		viewer.user,
+		authorKeyHash,
+		canModerate,
+		null,
+		assigneeNames(row, await mentionable(note), canModerate)
+	);
 }
 
 async function getComment(note: Note, commentId: string): Promise<NoteComment> {
@@ -390,7 +444,7 @@ export async function updateComment(
 	note: Note,
 	viewer: Viewer,
 	commentId: string,
-	input: { resolved?: unknown; anchor?: unknown }
+	input: { resolved?: unknown; anchor?: unknown; assignees?: unknown }
 ): Promise<{ row: NoteComment; resolved?: boolean }> {
 	if (!(await moderates(note, viewer))) {
 		throw new CommentError('Only the document owner can do that.', 403);
@@ -407,6 +461,17 @@ export async function updateComment(
 		const anchor = cleanAnchor(input.anchor);
 		if (!anchor) throw new CommentError('Bad anchor.');
 		set.anchor = anchor;
+	}
+	if (input.assignees !== undefined) {
+		// A list of names from the @mention list. Only people with an email can be assigned.
+		if (!Array.isArray(input.assignees)) throw new CommentError('Bad assignees.');
+		const wanted = new Set(
+			input.assignees.filter((n): n is string => typeof n === 'string').map((n) => n.toLowerCase())
+		);
+		const emails = (await mentionable(note))
+			.filter((p) => p.email && wanted.has(p.name.toLowerCase()))
+			.map((p) => p.email as string);
+		set.assignees = emails.length ? emails.slice(0, 10) : null;
 	}
 	if (!Object.keys(set).length) return { row };
 	await db.update(noteComment).set(set).where(eq(noteComment.id, row.id));

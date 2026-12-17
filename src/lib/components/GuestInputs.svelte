@@ -11,6 +11,7 @@
 	 * Typing in either field suggests guests already on the user's notes.
 	 */
 	import Icon from '@iconify/svelte';
+	import { fly } from 'svelte/transition';
 
 	let {
 		rows = $bindable([blankGuest()]),
@@ -135,31 +136,48 @@
 				</button>
 			{/if}
 			{#if active === i && matches.length}
-				<ul
-					class="absolute top-full right-0 left-0 z-10 mt-1 max-h-60 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
-					role="listbox"
-					aria-label="Existing guests"
+				<div
+					class="absolute top-full right-0 left-0 z-10 mt-1.5 overflow-hidden rounded-box border border-base-content/20 bg-base-100 shadow-2xl ring-1 ring-base-content/5"
+					transition:fly={{ y: -6, duration: 140 }}
 				>
-					{#each matches as m, k (m.email)}
-						<li role="option" aria-selected={k === cursor}>
-							<button
-								type="button"
-								class="flex w-full flex-col items-start rounded-field px-2 py-1 text-left {k ===
-								cursor
-									? 'bg-base-200'
-									: 'hover:bg-base-200'}"
-								onmousedown={(e) => {
-									e.preventDefault();
-									pick(i, m);
-								}}
-							>
-								<span class="truncate text-sm">{m.name || m.email}</span>
-								{#if m.name}<span class="truncate text-xs text-base-content/60">{m.email}</span
-									>{/if}
-							</button>
-						</li>
-					{/each}
-				</ul>
+					<p
+						class="border-b border-base-content/10 bg-base-200/70 px-3 py-1.5 text-[0.6875rem] font-semibold tracking-wide text-base-content/60 uppercase"
+					>
+						Already your guests
+					</p>
+					<ul class="max-h-60 overflow-y-auto p-1" role="listbox" aria-label="Existing guests">
+						{#each matches as m, k (m.email)}
+							<li role="option" aria-selected={k === cursor}>
+								<button
+									type="button"
+									class="flex w-full items-center gap-2.5 rounded-field px-2 py-1.5 text-left transition-colors duration-100 {k ===
+									cursor
+										? 'bg-primary/15'
+										: 'hover:bg-primary/10'}"
+									onmousedown={(e) => {
+										e.preventDefault();
+										pick(i, m);
+									}}
+								>
+									<span
+										class="grid h-7 w-7 flex-none place-items-center rounded-full bg-base-300 text-xs font-semibold uppercase"
+										aria-hidden="true">{(m.name || m.email)[0]}</span
+									>
+									<span class="flex min-w-0 flex-col">
+										<span class="truncate text-sm">{m.name || m.email}</span>
+										{#if m.name}<span class="truncate text-xs text-base-content/60">{m.email}</span
+											>{/if}
+									</span>
+								</button>
+							</li>
+						{/each}
+					</ul>
+					<p
+						class="border-t border-base-content/10 bg-base-200/70 px-3 py-1 text-[0.6875rem] text-base-content/55"
+					>
+						↑↓ to move · Enter to pick · Esc to close
+					</p>
+				</div>
 			{/if}
 		</div>
 	{/each}

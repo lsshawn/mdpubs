@@ -804,6 +804,21 @@
 		}
 	}
 
+	/** Which thread's "who does this need" picker is open. */
+	let assigning = $state<string | null>(null);
+	async function toggleAssignee(root: CommentDto, name: string) {
+		const now = root.assignees ?? [];
+		const next = now.includes(name) ? now.filter((n) => n !== name) : [...now, name];
+		const before = comments;
+		comments = comments.map((c) => (c.id === root.id ? { ...c, assignees: next } : c));
+		try {
+			await api(`/${root.id}`, 'PATCH', { assignees: next });
+		} catch (e) {
+			comments = before;
+			alert(e instanceof Error ? e.message : 'Could not change who this needs.');
+		}
+	}
+
 	async function remove(c: CommentDto) {
 		if (!confirm(c.parentId ? 'Delete this reply?' : 'Delete this comment and its replies?'))
 			return;
@@ -1131,8 +1146,43 @@
 	{/if}
 {/snippet}
 
+{#snippet assigned(p: Placed)}
+	{@const names = p.root.assignees ?? []}
+	{#if assigning === p.root.id && config.canModerate}
+		<div class="mc-assign">
+			<p class="mc-meta">Who does this need?</p>
+			<div class="mc-chips">
+				{#each mentionNames.filter((m) => m.emailed) as m (m.name)}
+					<button
+						type="button"
+						class="mc-chip"
+						class:mc-chip-on={names.includes(m.name)}
+						aria-pressed={names.includes(m.name)}
+						onclick={() => toggleAssignee(p.root, m.name)}>{m.name}</button
+					>
+				{:else}
+					<span class="mc-meta"
+						>No one here has an email yet. Tag a name or an email in a comment.</span
+					>
+				{/each}
+			</div>
+			<button type="button" class="mc-meta mc-more" onclick={() => (assigning = null)}>Done</button>
+		</div>
+	{:else if names.length}
+		<p class="mc-meta mc-needs">Needs {names.join(', ')}</p>
+	{/if}
+{/snippet}
+
 {#snippet moderation(p: Placed)}
 	{#if config.canModerate}
+		{#if !p.root.resolvedAt}
+			<button
+				type="button"
+				onclick={() => (assigning = assigning === p.root.id ? null : p.root.id)}
+			>
+				{p.root.assignees?.length ? 'Change who' : 'Assign'}
+			</button>
+		{/if}
 		<button type="button" onclick={() => setResolved(p.root.id, !p.root.resolvedAt)}>
 			{p.root.resolvedAt ? 'Reopen' : 'Resolve'}
 		</button>
@@ -1146,6 +1196,7 @@
 	{@const long = !inSheet && isLong(p)}
 	{@const shown = inSheet ? p.replies : p.replies.slice(-1)}
 	{@render flag(p)}
+	{@render assigned(p)}
 	{@render entry(p.root, inSheet)}
 	{#if p.replies.length > shown.length}
 		<button type="button" class="mc-meta mc-more" onclick={() => showThread(p.root.id)}>
@@ -1177,6 +1228,7 @@
 			<CommentComposer
 				{viewerName}
 				people={mentionNames}
+				manager={config.canModerate}
 				email={config.email}
 				placeholder="Reply"
 				draftKey="{noteId}:{p.root.id}"
@@ -1320,6 +1372,7 @@
 								<CommentComposer
 									{viewerName}
 									people={mentionNames}
+									manager={config.canModerate}
 									email={config.email}
 									focus={draft.start === undefined}
 									draftKey="{noteId}:new"
@@ -1370,6 +1423,7 @@
 						<CommentComposer
 							{viewerName}
 							people={mentionNames}
+							manager={config.canModerate}
 							email={config.email}
 							focus={!sheetThreads.length}
 							draftKey="{noteId}:new"
@@ -1415,6 +1469,7 @@
 			</header>
 			<div class="mc-drawer-body" {@attach placeDrawer}>
 				{@render flag(drawer)}
+				{@render assigned(drawer)}
 				{@render entry(drawer.root, true)}
 				{#each drawer.replies as reply (reply.id)}
 					{@render entry(reply, true)}
@@ -1426,6 +1481,7 @@
 					<CommentComposer
 						{viewerName}
 						people={mentionNames}
+						manager={config.canModerate}
 						email={config.email}
 						placeholder="Reply"
 						focus={false}
@@ -2138,6 +2194,36 @@
 	.mc-meta button:hover,
 	.mc-meta a:hover {
 		color: var(--mc-ink);
+	}
+	.mc-needs {
+		margin: 0 0 0.25rem;
+		font-weight: 600;
+		color: #3c82f7;
+	}
+	.mc-assign {
+		margin: 0 0 0.375rem;
+	}
+	.mc-chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem;
+		margin: 0.25rem 0;
+	}
+	.mc-chip {
+		padding: 0 0.5rem;
+		border: 1px solid color-mix(in oklch, var(--mc-soft) 50%, transparent);
+		border-radius: 999px;
+		font-size: 0.75rem;
+		line-height: 1.25rem;
+		cursor: pointer;
+		transition:
+			background-color 120ms ease,
+			color 120ms ease;
+	}
+	.mc-chip-on {
+		border-color: #3c82f7;
+		background: #3c82f7;
+		color: #fff;
 	}
 	.mc-note-flag {
 		margin: 0 0 0.25rem;

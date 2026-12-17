@@ -1,5 +1,26 @@
 export type Person = { name: string; email: string };
 
+/** `@name@example.com`: tags someone who is not on the document yet. */
+const EMAIL_TAG = /(?:^|\s)@([^\s@,;]+@[^\s@,;]+\.[^\s@,;]*[^\s@,;.!?)])/g;
+
+/** Addresses tagged in a comment, lowercased, first ones only. */
+export function emailTags(body: string, max = 5): string[] {
+	const out = new Set<string>();
+	for (const m of body.matchAll(EMAIL_TAG)) {
+		if (m[1].length <= 200) out.add(m[1].toLowerCase());
+		if (out.size >= max) break;
+	}
+	return [...out];
+}
+
+/** Where each `@email` tag starts and ends in the body. */
+function emailTagSpans(body: string): [number, number][] {
+	return [...body.matchAll(EMAIL_TAG)].map((m) => {
+		const end = m.index + m[0].length;
+		return [end - m[1].length - 1, end];
+	});
+}
+
 /**
  * People named as `@Name` in a comment. Longest names are tried first, so
  * "@Ann Lee" finds Ann Lee and not Ann. A name must end at a non-letter:
@@ -8,7 +29,8 @@ export type Person = { name: string; email: string };
 export function findMentions(body: string, people: Person[]): Person[] {
 	const text = body.toLowerCase();
 	const found = new Map<string, Person>();
-	const taken: [number, number][] = [];
+	// An `@email` tag is not also an `@Name` mention of whoever shares its first letters.
+	const taken: [number, number][] = emailTagSpans(body);
 	for (const p of [...people].sort((a, b) => b.name.length - a.name.length)) {
 		const needle = `@${p.name.toLowerCase()}`;
 		let at = text.indexOf(needle);
@@ -29,13 +51,22 @@ export function findMentions(body: string, people: Person[]): Person[] {
 
 /** A comment cut into plain text and `@Name` mentions, for showing mentions apart. */
 export function splitMentions(body: string, names: string[]): { text: string; mention: boolean }[] {
-	if (!names.length || !body.includes('@')) return [{ text: body, mention: false }];
+	if (!body.includes('@')) return [{ text: body, mention: false }];
 	const lower = body.toLowerCase();
 	const sorted = [...names].sort((a, b) => b.length - a.length).map((n) => n.toLowerCase());
 	const out: { text: string; mention: boolean }[] = [];
+	const tags = emailTagSpans(body);
 	let from = 0;
 	let i = body.indexOf('@');
 	while (i !== -1) {
+		const tag = tags.find(([s]) => s === i);
+		if (tag) {
+			if (i > from) out.push({ text: body.slice(from, i), mention: false });
+			from = tag[1];
+			out.push({ text: body.slice(i, from), mention: true });
+			i = body.indexOf('@', from);
+			continue;
+		}
 		const hit = sorted.find((n) => {
 			if (!lower.startsWith(n, i + 1)) return false;
 			const next = lower[i + 1 + n.length];

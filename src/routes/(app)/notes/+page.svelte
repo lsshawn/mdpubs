@@ -438,6 +438,22 @@
 		</form>
 	</header>
 
+	{#if data.needs.length}
+		<section class="mt-3 rounded-box border border-primary/40 bg-primary/5 px-4 py-3">
+			<h2 class="mb-1 text-sm font-medium">Needs you ({data.needs.length})</h2>
+			<ul class="divide-y divide-primary/10">
+				{#each data.needs as t (t.id)}
+					<li class="py-1.5 text-sm">
+						<a href="/{t.publicId}#comment-{t.id}" class="link block truncate link-hover">
+							{t.title}
+						</a>
+						<span class="block truncate text-xs text-base-content/60">{t.by}: {t.about}</span>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	{#if data.shared.length}
 		<section class="mt-3 rounded-box border border-base-300 bg-base-100 px-4 py-3">
 			<h2 class="mb-1 text-sm font-medium text-base-content/70">Shared with you</h2>

@@ -503,6 +503,9 @@ export const noteComment = sqliteTable(
 		noteVersion: integer('note_version'),
 		resolvedAt: integer('resolved_at', { mode: 'timestamp' }),
 		resolvedByUserId: text('resolved_by_user_id'),
+		// Lowercased emails of who this thread needs, on the first comment only.
+		// Set from who it tags; replies never change it. A manager can edit it.
+		assignees: text('assignees', { mode: 'json' }).$type<string[]>(),
 		createdAt: integer('created_at', { mode: 'timestamp' })
 			.notNull()
 			.$defaultFn(() => new Date()),
@@ -554,6 +557,8 @@ export const notifyPref = sqliteTable('notify_prefs', {
 	email: text('email').primaryKey(),
 	// 'all' | 'daily' | 'mentions' | 'off'
 	level: text('level').notNull().default('all'),
+	// When the daily summary last went out (or was last skipped for being empty).
+	lastDigestAt: integer('last_digest_at', { mode: 'timestamp' }),
 	token: text('token')
 		.notNull()
 		.unique()

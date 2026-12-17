@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findMentions, splitMentions } from './mentions.ts';
+import { emailTags, findMentions, splitMentions } from './mentions.ts';
 
 const people = [
 	{ name: 'Ann', email: 'ann@x.com' },
@@ -27,4 +27,24 @@ test('splitMentions marks names', () => {
 		['@Ann Lee', '@Bob']
 	);
 	assert.equal(parts.map((p) => p.text).join(''), 'hi @Ann Lee and @Bob, not @Zed');
+});
+
+test('emailTags finds tagged addresses', () => {
+	assert.deepEqual(emailTags('hi @New.Person@Corp.com, see this @bob@x.com.'), [
+		'new.person@corp.com',
+		'bob@x.com'
+	]);
+	assert.deepEqual(emailTags('mail me at a@b.com'), []);
+});
+
+test('an @email tag is not an @Name mention', () => {
+	assert.deepEqual(emails('ping @ann@other.com'), []);
+});
+
+test('splitMentions marks email tags', () => {
+	const parts = splitMentions('cc @new@corp.com now', []);
+	assert.deepEqual(
+		parts.filter((p) => p.mention).map((p) => p.text),
+		['@new@corp.com']
+	);
 });

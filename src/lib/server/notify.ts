@@ -19,13 +19,14 @@
  * runs from the cron (src/worker.ts → /api/internal/notify) and straight after
  * a mention.
  */
-import { and, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, like, lt, lte, or, sql } from 'drizzle-orm';
 import { waitUntil } from 'cloudflare:workers';
 import { db } from '#lib/server/db/index.js';
 import {
 	commentFollow,
 	note as noteTable,
 	noteComment,
+	noteGuest,
 	notifyOutbox,
 	notifyPref,
 	organization,
@@ -37,15 +38,17 @@ import {
 } from '#lib/server/db/schema.js';
 import { config } from '#lib/config.js';
 import { sendMail } from '#lib/server/email.js';
+import { canManageNote, canReadPrivateNote } from '#lib/server/org.js';
+import { addGuests } from '#lib/server/guests.js';
 import { noteUrl } from '#lib/server/tokens.js';
-import { findMentions, type Person } from '#lib/helpers/mentions.js';
+import { emailTags, findMentions, type Person } from '#lib/helpers/mentions.js';
 
 export const LEVELS = ['all', 'daily', 'mentions', 'off'] as const;
 export type NotifyLevel = (typeof LEVELS)[number];
 
 export const LEVEL_LABELS: Record<NotifyLevel, string> = {
 	all: 'Replies and mentions',
-	daily: 'Mentions now, replies in a daily summary',
+	daily: 'Mentions now, one daily summary of replies, edits and what needs you',
 	mentions: 'Mentions only',
 	off: 'No emails'
 };
@@ -143,11 +146,12 @@ export async function followedThread(email: string, threadId: string) {
 
 // --- mentions ---------------------------------------------------------------
 
-export type Mentionable = { name: string; email: string | null };
+/** `bare`: a guest with no name, shown by the start of their email; only managers may see those. */
+export type Mentionable = { name: string; email: string | null; bare?: boolean };
 
 /**
- * People who can be @mentioned on a note: its owner and everyone who has
- * commented. Only those with an email can be told about it. When two share a
+ * People who can be @mentioned on a note: its owner, its guests and everyone
+ * who has commented. Only those with an email can be told about it. When two share a
  * name, one with an email wins, then the later one.
  */
 export async function mentionable(note: Note): Promise<Mentionable[]> {
@@ -166,6 +170,17 @@ export async function mentionable(note: Note): Promise<Mentionable[]> {
 		.from(noteComment)
 		.where(and(eq(noteComment.noteId, note.id), isNull(noteComment.deletedAt)))
 		.orderBy(noteComment.createdAt);
+	// Guests go in before commenters, so a guest who has commented keeps their own name.
+	const guests = await db
+		.select({ name: noteGuest.name, email: noteGuest.email })
+		.from(noteGuest)
+		.where(eq(noteGuest.noteId, note.id))
+		.orderBy(noteGuest.createdAt);
+	for (const g of guests) {
+		const name = (g.name || g.email.split('@')[0]).slice(0, 60);
+		const key = name.toLowerCase();
+		if (!byName.has(key)) byName.set(key, { name, email: g.email, bare: !g.name });
+	}
 	for (const r of rows) {
 		const key = r.name.toLowerCase();
 		if (r.email) byName.set(key, { name: r.name, email: r.email.toLowerCase() });
@@ -193,6 +208,55 @@ async function follow(noteId: number, threadId: string, email: string, refollow:
 		: q.onConflictDoNothing());
 }
 
+/**
+ * Emails of everyone a comment body tags, by `@Name` or `@email`, minus the
+ * author. An address the note doesn't know counts only when `canTagNew`
+ * (the commenter manages the note), the same rule taggedNewPeople applies.
+ */
+export function taggedEmails(
+	body: string,
+	people: Mentionable[],
+	authorEmail: string | null,
+	canTagNew: boolean
+): string[] {
+	const reachable = people.filter((p): p is Person => !!p.email);
+	const known = new Set(reachable.map((p) => p.email));
+	const found = [
+		...findMentions(body, reachable).map((p) => p.email),
+		...emailTags(body).filter((e) => canTagNew || known.has(e))
+	];
+	return [...new Set(found)].filter((e) => e !== authorEmail);
+}
+
+/**
+ * Addresses tagged as `@name@example.com`, known to the note or not.
+ * Only someone who manages the note can tag an address it doesn't know, so
+ * nobody can use the site to send mail to strangers. That address is added as
+ * a guest (no invite email, the mention is the email) so the link opens the
+ * document. Everyone else's tags count only for addresses already on the note.
+ */
+async function taggedNewPeople(
+	note: Note,
+	c: NoteComment,
+	known: Set<string | null>
+): Promise<string[]> {
+	if (!c.userId) return [];
+	const tags = emailTags(c.body);
+	const fresh = tags.filter((e) => !known.has(e));
+	if (!fresh.length) return tags;
+	if (!(await canManageNote(note, c.userId))) return tags.filter((e) => known.has(e));
+	{
+		const res = await addGuests(
+			c.userId,
+			[note.publicId],
+			fresh.map((email) => ({ email, name: null })),
+			false
+		);
+		if (res.failed.length) console.error('Tagged guests not added:', res.failed);
+	}
+	return tags;
+}
+
 /** Work out who hears about a new comment, and when. */
 export async function queueCommentNotifications(note: Note, c: NoteComment): Promise<void> {
 	const threadId = c.parentId ?? c.id;
@@ -211,9 +275,9 @@ export async function queueCommentNotifications(note: Note, c: NoteComment): Pro
 	if (owner) await follow(note.id, threadId, owner.email.toLowerCase(), false);
 
 	const reachable = people.filter((p): p is Person => !!p.email);
-	const mentioned = findMentions(c.body, reachable)
-		.map((p) => p.email)
-		.filter((e) => e !== author);
+	const named = findMentions(c.body, reachable).map((p) => p.email);
+	const tagged = await taggedNewPeople(note, c, new Set(people.map((p) => p.email)));
+	const mentioned = [...new Set([...named, ...tagged])].filter((e) => e !== author);
 	for (const e of mentioned) await follow(note.id, threadId, e, false);
 
 	const followers = await db
@@ -265,6 +329,94 @@ export async function queueCommentNotifications(note: Note, c: NoteComment): Pro
 		await db.insert(notifyPref).values({ email: e }).onConflictDoNothing();
 	}
 	if (rows.some((r) => r.kind === 'mention')) await flushNotifications();
+}
+
+// --- assigned threads -------------------------------------------------------
+
+export type Assigned = {
+	id: string;
+	publicId: string;
+	orgId: string | null;
+	title: string;
+	/** The text the thread is on, or the start of the comment. */
+	about: string;
+	by: string;
+	createdAt: Date;
+};
+
+/**
+ * Open threads that need this address: it is in the first comment's
+ * `assignees`. Given `userId`, a private note must be one that user may read;
+ * without it (the email digest) the address must be a guest or the owner.
+ */
+export async function assignedTo(email: string, userId?: string | null): Promise<Assigned[]> {
+	const e = email.toLowerCase();
+	const rows = await db
+		.select({
+			id: noteComment.id,
+			assignees: noteComment.assignees,
+			body: noteComment.body,
+			anchor: noteComment.anchor,
+			by: noteComment.authorName,
+			createdAt: noteComment.createdAt,
+			noteId: noteTable.id,
+			publicId: noteTable.publicId,
+			title: noteTable.title,
+			isPrivate: noteTable.isPrivate,
+			ownerId: noteTable.userId,
+			orgId: noteTable.orgId
+		})
+		.from(noteComment)
+		.innerJoin(noteTable, eq(noteTable.id, noteComment.noteId))
+		.where(
+			and(
+				isNull(noteComment.parentId),
+				isNull(noteComment.resolvedAt),
+				isNull(noteComment.deletedAt),
+				isNull(noteTable.deletedAt),
+				like(noteComment.assignees, `%"${e}"%`)
+			)
+		)
+		.orderBy(desc(noteComment.createdAt))
+		.limit(50);
+	const mine = rows.filter((r) => r.assignees?.includes(e));
+	if (!mine.length) return [];
+
+	const guestOf = new Set(
+		(
+			await db
+				.select({ noteId: noteGuest.noteId })
+				.from(noteGuest)
+				.where(
+					and(
+						eq(noteGuest.email, e),
+						inArray(
+							noteGuest.noteId,
+							mine.map((r) => r.noteId)
+						)
+					)
+				)
+		).map((g) => g.noteId)
+	);
+	const out: Assigned[] = [];
+	for (const r of mine) {
+		let ok = !r.isPrivate || guestOf.has(r.noteId);
+		if (!ok && userId) {
+			ok = await canReadPrivateNote({ id: r.noteId, userId: r.ownerId, orgId: r.orgId }, userId);
+		}
+		if (!ok) continue;
+		const a = r.anchor as { quote?: string; text?: string } | null;
+		out.push({
+			id: r.id,
+			publicId: r.publicId,
+			orgId: r.orgId,
+			title: r.title || 'Untitled',
+			about: cut((a?.quote || a?.text || r.body).trim(), 120),
+			by: r.by,
+			createdAt: r.createdAt
+		});
+	}
+	return out;
 }
 
 // --- sending ----------------------------------------------------------------
@@ -408,6 +560,180 @@ export async function flushNotifications(): Promise<{ sent: number }> {
 		.delete(notifyOutbox)
 		.where(lte(notifyOutbox.createdAt, new Date(now.getTime() - 30 * 24 * 3600 * 1000)));
 	return { sent };
+}
+
+// --- daily summary ----------------------------------------------------------
+
+/**
+ * Once a day, at DIGEST_HOUR_UTC, an address on the "daily" level gets one email
+ * across every document: notes shared with it that were edited, new top-level
+ * comments there (threads it already follows reach it as replies, so they are
+ * left out) and the threads assigned to it that are still open. Nothing to say,
+ * nothing sent. Runs from the same cron as flushNotifications.
+ */
+export async function sendDigests(): Promise<{ digests: number }> {
+	const now = new Date();
+	const today = new Date(now);
+	today.setUTCHours(DIGEST_HOUR_UTC, 0, 0, 0);
+	if (now < today) return { digests: 0 };
+
+	const due = await db
+		.select()
+		.from(notifyPref)
+		.where(
+			and(
+				eq(notifyPref.level, 'daily'),
+				or(isNull(notifyPref.lastDigestAt), lt(notifyPref.lastDigestAt, today))
+			)
+		)
+		.limit(200);
+
+	let digests = 0;
+	for (const pref of due) {
+		// Claim it first, so two cron runs at once send one email.
+		const claimed = await db
+			.update(notifyPref)
+			.set({ lastDigestAt: now })
+			.where(
+				and(
+					eq(notifyPref.email, pref.email),
+					or(isNull(notifyPref.lastDigestAt), lt(notifyPref.lastDigestAt, today))
+				)
+			)
+			.returning({ email: notifyPref.email });
+		if (!claimed.length) continue;
+		const floor = new Date(now.getTime() - 3 * 24 * 3600 * 1000);
+		const since = pref.lastDigestAt && pref.lastDigestAt > floor ? pref.lastDigestAt : floor;
+		try {
+			if (await digestFor(pref, since)) digests++;
+		} catch (error) {
+			console.error('Daily summary failed:', error);
+		}
+	}
+	return { digests };
+}
+
+async function digestFor(pref: NotifyPref, since: Date): Promise<boolean> {
+	const e = pref.email;
+	const shared = await db
+		.select({
+			id: noteTable.id,
+			publicId: noteTable.publicId,
+			orgId: noteTable.orgId,
+			title: noteTable.title,
+			updatedAt: noteTable.updatedAt
+		})
+		.from(noteGuest)
+		.innerJoin(noteTable, eq(noteTable.id, noteGuest.noteId))
+		.where(and(eq(noteGuest.email, e), isNull(noteTable.deletedAt)))
+		.limit(200);
+
+	const edited = shared.filter((n) => n.updatedAt && n.updatedAt > since).slice(0, 10);
+
+	const commented: { n: (typeof shared)[number]; count: number; first: string }[] = [];
+	if (shared.length) {
+		const ids = shared.map((n) => n.id);
+		const followed = new Set(
+			(
+				await db
+					.select({ threadId: commentFollow.threadId })
+					.from(commentFollow)
+					.where(and(eq(commentFollow.email, e), inArray(commentFollow.noteId, ids)))
+			).map((f) => f.threadId)
+		);
+		const fresh = await db
+			.select()
+			.from(noteComment)
+			.where(
+				and(
+					inArray(noteComment.noteId, ids),
+					gt(noteComment.createdAt, since),
+					isNull(noteComment.deletedAt),
+					or(isNull(noteComment.authorEmail), sql`lower(${noteComment.authorEmail}) != ${e}`)
+				)
+			)
+			.orderBy(noteComment.createdAt)
+			.limit(300);
+		for (const n of shared) {
+			const mine = fresh.filter((c) => c.noteId === n.id && !followed.has(c.parentId ?? c.id));
+			if (mine.length) commented.push({ n, count: mine.length, first: mine[0].body });
+		}
+	}
+
+	const needs = (await assignedTo(e)).slice(0, 10);
+	if (!edited.length && !commented.length && !needs.length) return false;
+
+	const site = siteOrigin();
+	const manage = `${site}/notifications/${pref.token}`;
+	const unsubscribe = `${site}/api/notifications/unsubscribe?t=${encodeURIComponent(pref.token)}`;
+	const bits = [
+		needs.length ? `${needs.length} ${needs.length === 1 ? 'thing needs' : 'things need'} you` : '',
+		commented.length
+			? `${commented.reduce((a, c) => a + c.count, 0)} new ${commented.reduce((a, c) => a + c.count, 0) === 1 ? 'comment' : 'comments'}`
+			: '',
+		edited.length ? `${edited.length} ${edited.length === 1 ? 'edit' : 'edits'}` : ''
+	].filter(Boolean);
+	const subject = `Your daily summary: ${bits.join(', ')}`;
+
+	const text: string[] = [subject, ''];
+	const html: string[] = [
+		`<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:560px;color:#1f2328;font-size:15px;line-height:1.5">`
+	];
+	const section = (title: string) => {
+		text.push(title.toUpperCase());
+		html.push(`<p style="margin:20px 0 8px;font-weight:600">${esc(title)}</p>`);
+	};
+	const item = (label: string, detail: string, link: string) => {
+		text.push(`- ${label}${detail ? `: ${detail}` : ''}`, `  ${link}`);
+		html.push(
+			`<p style="margin:0 0 10px"><a href="${esc(link)}" style="color:#1f2328;font-weight:500">${esc(label)}</a>`,
+			detail ? `<br><span style="color:#656d76;font-size:14px">${esc(detail)}</span>` : '',
+			`</p>`
+		);
+	};
+
+	if (needs.length) {
+		section('Needs you');
+		for (const t of needs) {
+			const link = `${await noteUrl(t, site)}#comment-${t.id}`;
+			item(t.title, `${t.by}: ${t.about}`, link);
+		}
+		text.push('');
+	}
+	if (commented.length) {
+		section('New comments');
+		for (const c of commented) {
+			item(
+				c.n.title || 'Untitled',
+				`${c.count} new, starting “${cut(c.first, 100)}”`,
+				await noteUrl(c.n, site)
+			);
+		}
+		text.push('');
+	}
+	if (edited.length) {
+		section('Edited');
+		for (const n of edited) item(n.title || 'Untitled', '', await noteUrl(n, site));
+		text.push('');
+	}
+	text.push(`Email settings: ${manage}`);
+	html.push(
+		`<p style="margin:24px 0 0;padding-top:12px;border-top:1px solid #d0d7de;color:#656d76;font-size:12px">`,
+		`You get this because documents were shared with you or you were tagged.<br>`,
+		`<a href="${esc(manage)}" style="color:#656d76">Email settings</a> · `,
+		`<a href="${esc(manage)}?off=1" style="color:#656d76">Unsubscribe</a></p></div>`
+	);
+
+	return sendMail({
+		to: e,
+		subject,
+		text: text.join('\n'),
+		html: html.join(''),
+		headers: {
+			'List-Unsubscribe': `<${unsubscribe}>`,
+			'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
+		}
+	});
 }
 
 // --- the email --------------------------------------------------------------
