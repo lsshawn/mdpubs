@@ -11,6 +11,7 @@
 	 */
 	import { tick } from 'svelte';
 	import { drawSignatureImage } from '#lib/helpers/signature-image.js';
+	import AuditTrail from './AuditTrail.svelte';
 
 	type SignStateSigner = {
 		name: string;
@@ -34,20 +35,6 @@
 		contentMatches: boolean;
 	};
 
-	type AuditEvent = {
-		action: string;
-		/** Plain-language "who did what", built by the server (sign-audit.ts). */
-		summary?: string;
-		reason?: string | null;
-		signerEmail: string | null;
-		contentHash: string | null;
-		detail: string | null;
-		createdAt: string | number | null;
-		ipAddress: string | null;
-		location: string | null;
-		userAgent: string | null;
-	};
-
 	let {
 		apiUrl,
 		noteId,
@@ -65,7 +52,7 @@
 		 *  surfaces (inline boxes, count) refresh without a page reload. */
 		onSigned?: (s: SignState) => void;
 		/** Show the PDF and Audit buttons beside Sign. Markdown pubs turn this off:
-		 *  print and audit sit with the page's small round buttons instead. */
+		 *  print is a small round page button, the audit trail a History tab. */
 		extras?: boolean;
 	} = $props();
 
@@ -80,11 +67,8 @@
 	let submitting = $state(false);
 	let errorMsg = $state<string | null>(null);
 
-	// Audit trail modal.
+	// Audit trail modal (HTML pubs; markdown pubs show it in the History panel).
 	let auditOpen = $state(false);
-	let auditLoading = $state(false);
-	let auditEvents = $state<AuditEvent[]>([]);
-	let auditIsOwner = $state(false);
 
 	function downloadPdf() {
 		if (pdfUrl) {
@@ -94,32 +78,8 @@
 		}
 	}
 
-	export async function openAudit() {
+	function openAudit() {
 		auditOpen = true;
-		auditLoading = true;
-		try {
-			const res = await fetch(`${apiUrl}/notes/${noteId}/sign/audit`);
-			const body = await res.json();
-			if (res.ok) {
-				// 'request_created' is an internal bookkeeping event, not signer-facing.
-				auditEvents = (body.events || []).filter((e: AuditEvent) => e.action !== 'request_created');
-				auditIsOwner = !!body.isOwner;
-			}
-		} catch {
-			auditEvents = [];
-		} finally {
-			auditLoading = false;
-		}
-	}
-
-	function when(ts: string | number): string {
-		return new Date(ts).toLocaleString(undefined, {
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric',
-			hour: 'numeric',
-			minute: '2-digit'
-		});
 	}
 
 	// Form fields, prefilled from the signer whose turn it is.
@@ -381,9 +341,6 @@
 			<div class="mb-3 flex items-start justify-between">
 				<div>
 					<h2 class="text-base font-semibold text-gray-900">Audit trail</h2>
-					<p class="text-xs text-gray-500">
-						Every signing step, in order. Entries can't be changed or deleted.
-					</p>
 				</div>
 				<button
 					type="button"
@@ -393,27 +350,7 @@
 				>
 			</div>
 
-			{#if auditLoading}
-				<p class="py-6 text-center text-sm text-gray-400">Loading…</p>
-			{:else if auditEvents.length === 0}
-				<p class="py-6 text-center text-sm text-gray-400">Nobody has signed yet.</p>
-			{:else}
-				<ol class="space-y-2">
-					{#each auditEvents as ev, i (i)}
-						<li class="rounded-lg border border-gray-100 px-3 py-2 text-sm">
-							<div class="text-gray-900">{ev.summary || ev.action}</div>
-							{#if ev.reason}
-								<div class="mt-0.5 text-xs text-gray-600">Reason: {ev.reason}</div>
-							{/if}
-							<div class="mt-0.5 text-[11px] text-gray-400">
-								{#if ev.createdAt}{when(ev.createdAt)}{/if}{#if auditIsOwner && ev.location}
-									· from {ev.location}{/if}{#if auditIsOwner && ev.ipAddress}
-									· IP {ev.ipAddress}{/if}
-							</div>
-						</li>
-					{/each}
-				</ol>
-			{/if}
+			<AuditTrail {apiUrl} {noteId} />
 		</div>
 	</div>
 {/if}

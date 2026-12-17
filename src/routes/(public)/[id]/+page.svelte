@@ -9,8 +9,7 @@
 		Minimize2,
 		ChevronDown,
 		ChevronUp,
-		History,
-		ScrollText
+		History
 	} from 'lucide-svelte';
 	import { fade } from 'svelte/transition';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -138,6 +137,8 @@
 
 	// Raw HTML pubs render in a sandboxed iframe instead of {@html}.
 	let isHtml = $derived(!!data.isHtml);
+	// Signable markdown pubs keep the audit trail in a History panel tab.
+	let signAudit = $derived(!!data.signState?.enabled && !isHtml && !showDiffs);
 	let rawUrl = $derived(data.rawUrl);
 
 	// Shared signing state across all sign surfaces (the FAB panel + inline boxes).
@@ -1175,27 +1176,16 @@
 										hasToc={note?.toc?.length > 0}
 										{hasFootnotes}
 									/>
-									{#if data.history}
+									{#if data.history || signAudit}
 										{@render historyButton()}
-									{/if}
-									{#if data.signState?.enabled && !isHtml && !showDiffs}
-										<button
-											type="button"
-											class="inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-full bg-base-100/85 px-2 text-base-content/70 ring-1 ring-base-content/10 backdrop-blur ring-inset hover:text-base-content"
-											aria-label="Audit trail: who signed, when and from where"
-											data-tip="Audit trail: who signed, when and from where"
-											onclick={() => signPanelRef?.openAudit()}
-										>
-											<ScrollText size={16} />
-										</button>
 									{/if}
 								{/snippet}
 								{#snippet historyButton()}
 									<button
 										type="button"
 										class="inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-full bg-base-100/85 px-2 text-base-content/70 ring-1 ring-base-content/10 backdrop-blur ring-inset hover:text-base-content"
-										aria-label="History: see what changed"
-										data-tip="History: see what changed"
+										aria-label={data.history ? 'History: see what changed' : 'Audit trail'}
+										data-tip={data.history ? 'History: see what changed' : 'Audit trail'}
 										aria-pressed={historyOpen}
 										data-history-button
 										onclick={() => (historyOpen = !historyOpen)}
@@ -1228,7 +1218,7 @@
 										{@render pageTools()}
 									</div>
 								{/if}
-								{#if data.history}
+								{#if data.history || signAudit}
 									{#key data.noteId}
 										<HistoryPanel
 											article={articleElement}
@@ -1236,6 +1226,8 @@
 											apiUrl={data.apiUrl}
 											embedToken={data.embed?.token}
 											bind:open={historyOpen}
+											changes={!!data.history}
+											audit={signAudit}
 										/>
 									{/key}
 								{/if}

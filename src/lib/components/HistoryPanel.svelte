@@ -9,6 +9,9 @@
 	 * or that whole section, back through every version.
 	 *
 	 * The comparing is done in doc-history.ts.
+	 *
+	 * A signable note adds an "Audit trail" tab (AuditTrail.svelte). A reader
+	 * who may see the audit trail but not the versions gets only that tab.
 	 */
 	import { untrack } from 'svelte';
 	import { indexArticle, blockOfNode } from './comments/comment-dom.js';
@@ -22,6 +25,7 @@
 		type HistoryBlock,
 		type Part
 	} from '#lib/helpers/doc-history.js';
+	import AuditTrail from './AuditTrail.svelte';
 
 	type Props = {
 		article: HTMLElement | null;
@@ -30,15 +34,27 @@
 		open?: boolean;
 		/** Shown inside another app: the token that opens this note there. */
 		embedToken?: string | null;
+		/** Show the versions tabs (the reader may see what changed). */
+		changes?: boolean;
+		/** Show the signing audit trail tab (the note is signable). */
+		audit?: boolean;
 	};
-	let { article, noteId, apiUrl, open = $bindable(false), embedToken = null }: Props = $props();
+	let {
+		article,
+		noteId,
+		apiUrl,
+		open = $bindable(false),
+		embedToken = null,
+		changes: showChanges = true,
+		audit = false
+	}: Props = $props();
 
 	type Version = { version: number; at: Date | null; blocks: HistoryBlock[] };
 
 	/** Oldest first. */
 	let versions = $state.raw<Version[] | null>(null);
 	let error = $state('');
-	let tab = $state<'all' | 'one'>('all');
+	let tab = $state<'all' | 'one' | 'audit'>(untrack(() => (showChanges ? 'all' : 'audit')));
 	/** Versions opened in the whole-document list, by position in `versions`. */
 	let expanded = $state<Record<number, boolean>>({});
 	let picked = $state.raw<{ text: string; el: Element } | null>(null);
@@ -191,7 +207,7 @@
 	/** While the panel is open, a click on the page picks a paragraph instead of anything else. */
 	function listen() {
 		const root = article;
-		if (!root) return;
+		if (!root || !showChanges) return;
 		return untrack(() => {
 			if (!versions) load();
 			const onClick = (e: MouseEvent) => {
@@ -274,16 +290,40 @@
 			<button type="button" class="hp-close" aria-label="Close history" onclick={close}>✕</button>
 		</header>
 		<div class="hp-tabs" role="tablist">
-			<button type="button" role="tab" aria-selected={tab === 'all'} onclick={() => (tab = 'all')}>
-				Whole document
-			</button>
-			<button type="button" role="tab" aria-selected={tab === 'one'} onclick={() => (tab = 'one')}>
-				One paragraph
-			</button>
+			{#if showChanges}
+				<button
+					type="button"
+					role="tab"
+					aria-selected={tab === 'all'}
+					onclick={() => (tab = 'all')}
+				>
+					Whole document
+				</button>
+				<button
+					type="button"
+					role="tab"
+					aria-selected={tab === 'one'}
+					onclick={() => (tab = 'one')}
+				>
+					One paragraph
+				</button>
+			{/if}
+			{#if audit}
+				<button
+					type="button"
+					role="tab"
+					aria-selected={tab === 'audit'}
+					onclick={() => (tab = 'audit')}
+				>
+					Audit trail
+				</button>
+			{/if}
 		</div>
 
 		<div class="hp-body">
-			{#if error}
+			{#if tab === 'audit'}
+				<AuditTrail {apiUrl} {noteId} />
+			{:else if error}
 				<p class="hp-note">
 					{error} <button type="button" class="hp-link" onclick={load}>Retry</button>
 				</p>
