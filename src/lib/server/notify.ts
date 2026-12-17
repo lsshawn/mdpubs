@@ -40,7 +40,7 @@ import { config } from '#lib/config.js';
 import { sendMail } from '#lib/server/email.js';
 import { canReadPrivateNote } from '#lib/server/org.js';
 import { noteUrl } from '#lib/server/tokens.js';
-import { findMentions, type Person } from '#lib/helpers/mentions.js';
+import { findMentions, nameFromEmail, type Person } from '#lib/helpers/mentions.js';
 
 export const LEVELS = ['all', 'daily', 'mentions', 'off'] as const;
 export type NotifyLevel = (typeof LEVELS)[number];
@@ -145,8 +145,7 @@ export async function followedThread(email: string, threadId: string) {
 
 // --- mentions ---------------------------------------------------------------
 
-/** `bare`: a guest with no name, shown by the start of their email; only managers may see those. */
-export type Mentionable = { name: string; email: string | null; bare?: boolean };
+export type Mentionable = { name: string; email: string | null };
 
 /**
  * People who can be @mentioned on a note: its owner, its guests and everyone
@@ -176,9 +175,11 @@ export async function mentionable(note: Note): Promise<Mentionable[]> {
 		.where(eq(noteGuest.noteId, note.id))
 		.orderBy(noteGuest.createdAt);
 	for (const g of guests) {
-		const name = (g.name || g.email.split('@')[0]).slice(0, 60);
-		const key = name.toLowerCase();
-		if (!byName.has(key)) byName.set(key, { name, email: g.email, bare: !g.name });
+		// No name on file: show one made from the address, never the address itself.
+		const base = (g.name || nameFromEmail(g.email)).slice(0, 60);
+		let name = base;
+		for (let n = 2; byName.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+		byName.set(name.toLowerCase(), { name, email: g.email });
 	}
 	for (const r of rows) {
 		const key = r.name.toLowerCase();

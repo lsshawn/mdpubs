@@ -207,7 +207,7 @@ export async function getCommentsState(note: Note, viewer: Viewer): Promise<Comm
 				keyHash,
 				canModerate,
 				editedAt.get(r.c.id) ?? null,
-				assigneeNames(r.c, everyone, canModerate)
+				assigneeNames(r.c, everyone)
 			)
 		);
 
@@ -221,19 +221,17 @@ export async function getCommentsState(note: Note, viewer: Viewer): Promise<Comm
 				? { name: viewer.embed.name, picture: null }
 				: null,
 		comments,
-		// A guest with no name is listed by the start of their email: managers only.
-		people: everyone
-			.filter((p) => canModerate || !p.bare)
-			.map((p) => ({ name: p.name, emailed: !!p.email }))
+		// Names only: nobody is shown another person's address.
+		people: everyone.map((p) => ({ name: p.name, emailed: !!p.email }))
 	};
 }
 
-/** The names of who a thread needs. A guest listed only by email is shown to managers only. */
-function assigneeNames(c: NoteComment, everyone: Mentionable[], canModerate: boolean): string[] {
+/** The names of who a thread needs. */
+function assigneeNames(c: NoteComment, everyone: Mentionable[]): string[] {
 	if (c.parentId || !c.assignees?.length) return [];
 	return c.assignees
 		.map((e) => everyone.find((p) => p.email === e))
-		.filter((p): p is Mentionable => !!p && (canModerate || !p.bare))
+		.filter((p): p is Mentionable => !!p)
 		.map((p) => p.name);
 }
 
@@ -438,7 +436,7 @@ export async function addComment(
 		authorKeyHash,
 		canModerate,
 		null,
-		assigneeNames(row, await mentionable(note), canModerate)
+		assigneeNames(row, await mentionable(note))
 	);
 }
 
