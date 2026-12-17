@@ -94,6 +94,8 @@ const PER_NOTE_MAX = 2000;
 /** One address: at most this many comments on a note per window. */
 const RATE_MAX = 12;
 const RATE_WINDOW_MS = 5 * 60 * 1000;
+/** New addresses one comment may tag. Each gets an email, so this keeps it from being a mailer. */
+const NEW_TAGS_MAX = 3;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function parseCommentsConfig(note: Pick<Note, 'content' | 'fileExtension'>): CommentsConfig {
@@ -385,7 +387,9 @@ export async function addComment(
 		body = swapEmailTags(body, (email) => {
 			const known = byEmail.get(email);
 			if (known) return known;
-			if (!canManage) return null;
+			if (fresh.length >= NEW_TAGS_MAX) {
+				throw new CommentError(`Tag up to ${NEW_TAGS_MAX} new people in one comment.`);
+			}
 			let name = nameFromEmail(email);
 			for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${nameFromEmail(email)} ${n}`;
 			taken.add(name.toLowerCase());
@@ -393,8 +397,9 @@ export async function addComment(
 			fresh.push({ email, name });
 			return name;
 		});
-		if (fresh.length && viewer.user) {
-			const res = await addGuests(viewer.user.id, [note.publicId], fresh);
+		if (fresh.length) {
+			// Added as the note's author, whoever is commenting: a guest can bring someone in.
+			const res = await addGuests(note.userId, [note.publicId], fresh);
 			if (res.failed.length) {
 				throw new CommentError(`Could not add them as guests: ${res.failed[0].error}`);
 			}

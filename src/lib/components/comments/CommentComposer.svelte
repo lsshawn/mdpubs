@@ -56,8 +56,6 @@
 		focus?: boolean;
 		/** Who can be @mentioned. `emailed`: they'll get an email about it. */
 		people?: { name: string; emailed: boolean }[];
-		/** The viewer can manage the note: a tagged new email also becomes a guest. */
-		manager?: boolean;
 		onsubmit: (input: {
 			body: string;
 			name?: string;
@@ -74,7 +72,6 @@
 		focus = true,
 		draftKey,
 		people = [],
-		manager = false,
 		onsubmit,
 		oncancel
 	}: Props = $props();
@@ -134,8 +131,8 @@
 			.slice(0, 5)
 			.map((p) => ({ value: p.name, emailed: p.emailed, fresh: false }));
 		// A whole email address that nobody on the note has: offer to tag it.
-		// Only people who manage the note can, so nobody can send mail to strangers from here.
-		if (manager && /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]*[^\s@,;.]$/.test(q)) {
+		// Anyone can; the address becomes a guest and shows by name.
+		if (/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]*[^\s@,;.]$/.test(q)) {
 			out.push({ value: q, emailed: true, fresh: true });
 		}
 		return out;
@@ -285,7 +282,9 @@
 							<span class="mc-opt">
 								<span class="mc-opt-name">{person.fresh ? person.value : `@${person.value}`}</span>
 								{#if person.fresh}
-									<span class="mc-noemail">Gets an email, is added as a guest, and shows by name</span>
+									<span class="mc-noemail"
+										>Gets an email, is added as a guest, and shows by name</span
+									>
 								{:else if !person.emailed}
 									<span class="mc-noemail">No email, won't be notified</span>
 								{/if}

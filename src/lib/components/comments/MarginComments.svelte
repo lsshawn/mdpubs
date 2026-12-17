@@ -1228,7 +1228,6 @@
 			<CommentComposer
 				{viewerName}
 				people={mentionNames}
-				manager={config.canModerate}
 				email={config.email}
 				placeholder="Reply"
 				draftKey="{noteId}:{p.root.id}"
@@ -1372,7 +1371,6 @@
 								<CommentComposer
 									{viewerName}
 									people={mentionNames}
-									manager={config.canModerate}
 									email={config.email}
 									focus={draft.start === undefined}
 									draftKey="{noteId}:new"
@@ -1423,7 +1421,6 @@
 						<CommentComposer
 							{viewerName}
 							people={mentionNames}
-							manager={config.canModerate}
 							email={config.email}
 							focus={!sheetThreads.length}
 							draftKey="{noteId}:new"
@@ -1481,7 +1478,6 @@
 					<CommentComposer
 						{viewerName}
 						people={mentionNames}
-						manager={config.canModerate}
 						email={config.email}
 						placeholder="Reply"
 						focus={false}
