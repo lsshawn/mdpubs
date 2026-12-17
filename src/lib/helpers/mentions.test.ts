@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emailTags, findMentions, splitMentions } from './mentions.ts';
+import {
+	emailTags,
+	findMentions,
+	nameFromEmail,
+	splitMentions,
+	swapEmailTags
+} from './mentions.ts';
 
 const people = [
 	{ name: 'Ann', email: 'ann@x.com' },
@@ -47,4 +53,16 @@ test('splitMentions marks email tags', () => {
 		parts.filter((p) => p.mention).map((p) => p.text),
 		['@new@corp.com']
 	);
+});
+
+test('nameFromEmail makes a name', () => {
+	assert.equal(nameFromEmail('john.smith@corp.com'), 'John Smith');
+	assert.equal(nameFromEmail('jsmith@corp.com'), 'Jsmith');
+});
+
+test('swapEmailTags hides the address', () => {
+	const out = swapEmailTags('hi @john.smith@corp.com, and @x@y.com ok', (e) =>
+		e === 'john.smith@corp.com' ? 'John Smith' : null
+	);
+	assert.equal(out, 'hi @John Smith, and @x@y.com ok');
 });

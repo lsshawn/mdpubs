@@ -24,6 +24,8 @@ import {
 import { canManageNote } from '#lib/server/org.js';
 import { sha256Hex } from '#lib/server/tokens.js';
 import { cleanAnchor, type CommentAnchor } from '#lib/helpers/comment-anchor.js';
+import { nameFromEmail, swapEmailTags } from '#lib/helpers/mentions.js';
+import { addGuests } from '#lib/server/guests.js';
 import {
 	later,
 	mentionable,
@@ -295,7 +297,7 @@ export async function addComment(
 		throw new CommentError('Could not post the comment.');
 	}
 
-	const body = typeof input.body === 'string' ? input.body.trim() : '';
+	let body = typeof input.body === 'string' ? input.body.trim() : '';
 	if (!body) throw new CommentError('Write a comment first.');
 	if (body.length > BODY_MAX) {
 		throw new CommentError(`Keep the comment under ${BODY_MAX} characters.`);
@@ -373,15 +375,38 @@ export async function addComment(
 		}
 	}
 
+	// A comment never keeps an address: on a public document anyone can read it.
+	// `@a@b.com` is saved as `@A`, and a manager's new address becomes a guest
+	// under that name, so the mention and the email still find them.
+	const canManage = await moderates(note, viewer);
+	if (body.includes('@')) {
+		const people = await mentionable(note);
+		const byEmail = new Map(people.filter((p) => p.email).map((p) => [p.email!, p.name]));
+		const taken = new Set(people.map((p) => p.name.toLowerCase()));
+		const fresh: { email: string; name: string }[] = [];
+		body = swapEmailTags(body, (email) => {
+			const known = byEmail.get(email);
+			if (known) return known;
+			if (!canManage) return null;
+			let name = nameFromEmail(email);
+			for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${nameFromEmail(email)} ${n}`;
+			taken.add(name.toLowerCase());
+			byEmail.set(email, name);
+			fresh.push({ email, name });
+			return name;
+		});
+		if (fresh.length && viewer.user) {
+			const res = await addGuests(viewer.user.id, [note.publicId], fresh);
+			if (res.failed.length) {
+				throw new CommentError(`Could not add them as guests: ${res.failed[0].error}`);
+			}
+		}
+	}
+
 	// The first comment of a thread assigns whoever it tags. Replies never change that.
 	let assignees: string[] | null = null;
 	if (!parentId) {
-		const tagged = taggedEmails(
-			body,
-			await mentionable(note),
-			authorEmail,
-			await moderates(note, viewer)
-		);
+		const tagged = taggedEmails(body, await mentionable(note), authorEmail);
 		if (tagged.length) assignees = tagged;
 	}
 
@@ -404,7 +429,7 @@ export async function addComment(
 		.returning();
 	later(queueCommentNotifications(note, row), 'Comment notifications');
 
-	const canModerate = await moderates(note, viewer);
+	const canModerate = canManage;
 	return toDto(
 		row,
 		viewer.user?.picture ?? null,

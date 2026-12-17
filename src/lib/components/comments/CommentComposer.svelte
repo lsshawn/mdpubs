@@ -285,7 +285,7 @@
 							<span class="mc-opt">
 								<span class="mc-opt-name">{person.fresh ? person.value : `@${person.value}`}</span>
 								{#if person.fresh}
-									<span class="mc-noemail">Gets an email and is added as a guest</span>
+									<span class="mc-noemail">Gets an email, is added as a guest, and shows by name</span>
 								{:else if !person.emailed}
 									<span class="mc-noemail">No email, won't be notified</span>
 								{/if}

@@ -3,6 +3,33 @@ export type Person = { name: string; email: string };
 /** `@name@example.com`: tags someone who is not on the document yet. */
 const EMAIL_TAG = /(?:^|\s)@([^\s@,;]+@[^\s@,;]+\.[^\s@,;]*[^\s@,;.!?)])/g;
 
+/**
+ * A display name made from an address, so a tag can show a name instead of the
+ * email: "john.smith@corp.com" becomes "John Smith".
+ */
+export function nameFromEmail(email: string): string {
+	const words = email
+		.split('@')[0]
+		.split(/[._+-]+/)
+		.filter(Boolean)
+		.slice(0, 3)
+		.map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+	return (words.join(' ') || 'Guest').slice(0, 30);
+}
+
+/** `@email` tags in a body swapped for `@Name`, given the name to use for each address. */
+export function swapEmailTags(body: string, nameOf: (email: string) => string | null): string {
+	let out = '';
+	let from = 0;
+	for (const [start, end] of emailTagSpans(body)) {
+		const name = nameOf(body.slice(start + 1, end).toLowerCase());
+		if (!name) continue;
+		out += body.slice(from, start) + `@${name}`;
+		from = end;
+	}
+	return out + body.slice(from);
+}
+
 /** Addresses tagged in a comment, lowercased, first ones only. */
 export function emailTags(body: string, max = 5): string[] {
 	const out = new Set<string>();

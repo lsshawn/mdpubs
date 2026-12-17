@@ -38,10 +38,9 @@ import {
 } from '#lib/server/db/schema.js';
 import { config } from '#lib/config.js';
 import { sendMail } from '#lib/server/email.js';
-import { canManageNote, canReadPrivateNote } from '#lib/server/org.js';
-import { addGuests } from '#lib/server/guests.js';
+import { canReadPrivateNote } from '#lib/server/org.js';
 import { noteUrl } from '#lib/server/tokens.js';
-import { emailTags, findMentions, type Person } from '#lib/helpers/mentions.js';
+import { findMentions, type Person } from '#lib/helpers/mentions.js';
 
 export const LEVELS = ['all', 'daily', 'mentions', 'off'] as const;
 export type NotifyLevel = (typeof LEVELS)[number];
@@ -208,53 +207,16 @@ async function follow(noteId: number, threadId: string, email: string, refollow:
 		: q.onConflictDoNothing());
 }
 
-/**
- * Emails of everyone a comment body tags, by `@Name` or `@email`, minus the
- * author. An address the note doesn't know counts only when `canTagNew`
- * (the commenter manages the note), the same rule taggedNewPeople applies.
- */
+/** Emails of everyone a comment body tags by `@Name`, minus the author. */
 export function taggedEmails(
 	body: string,
 	people: Mentionable[],
-	authorEmail: string | null,
-	canTagNew: boolean
+	authorEmail: string | null
 ): string[] {
 	const reachable = people.filter((p): p is Person => !!p.email);
-	const known = new Set(reachable.map((p) => p.email));
-	const found = [
-		...findMentions(body, reachable).map((p) => p.email),
-		...emailTags(body).filter((e) => canTagNew || known.has(e))
-	];
-	return [...new Set(found)].filter((e) => e !== authorEmail);
-}
-
-/**
- * Addresses tagged as `@name@example.com`, known to the note or not.
- * Only someone who manages the note can tag an address it doesn't know, so
- * nobody can use the site to send mail to strangers. That address is added as
- * a guest (no invite email, the mention is the email) so the link opens the
- * document. Everyone else's tags count only for addresses already on the note.
- */
-async function taggedNewPeople(
-	note: Note,
-	c: NoteComment,
-	known: Set<string | null>
-): Promise<string[]> {
-	if (!c.userId) return [];
-	const tags = emailTags(c.body);
-	const fresh = tags.filter((e) => !known.has(e));
-	if (!fresh.length) return tags;
-	if (!(await canManageNote(note, c.userId))) return tags.filter((e) => known.has(e));
-	{
-		const res = await addGuests(
-			c.userId,
-			[note.publicId],
-			fresh.map((email) => ({ email, name: null })),
-			false
-		);
-		if (res.failed.length) console.error('Tagged guests not added:', res.failed);
-	}
-	return tags;
+	return [...new Set(findMentions(body, reachable).map((p) => p.email))].filter(
+		(e) => e !== authorEmail
+	);
 }
 
 /** Work out who hears about a new comment, and when. */
@@ -274,10 +236,7 @@ export async function queueCommentNotifications(note: Note, c: NoteComment): Pro
 	if (author) await follow(note.id, threadId, author, true);
 	if (owner) await follow(note.id, threadId, owner.email.toLowerCase(), false);
 
-	const reachable = people.filter((p): p is Person => !!p.email);
-	const named = findMentions(c.body, reachable).map((p) => p.email);
-	const tagged = await taggedNewPeople(note, c, new Set(people.map((p) => p.email)));
-	const mentioned = [...new Set([...named, ...tagged])].filter((e) => e !== author);
+	const mentioned = taggedEmails(c.body, people, author);
 	for (const e of mentioned) await follow(note.id, threadId, e, false);
 
 	const followers = await db
