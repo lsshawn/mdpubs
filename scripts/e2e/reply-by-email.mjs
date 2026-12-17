@@ -22,10 +22,12 @@ const auth = readFileSync(`${homedir()}/.config/mdpubs/auth-header`, 'utf8')
 
 const sig = (thread, email) =>
 	createHmac('sha256', SECRET)
-		.update(`reply:${thread}:${email.toLowerCase()}`)
-		.digest('base64url')
+		.update(`reply:${thread.toLowerCase()}:${email.toLowerCase()}`)
+		.digest('hex')
 		.slice(0, 16);
 const addressFor = (thread, email) => `r.${thread}.${sig(thread, email)}@${DOMAIN}`;
+// Some mail systems lowercase the address; it must still work.
+const lowered = (a) => a.toLowerCase();
 
 async function api(path, init = {}) {
 	const res = await fetch(BASE + path, {
@@ -139,6 +141,16 @@ try {
 		'html reply text'
 	);
 	ok('an HTML-only reply is read as text');
+
+	// 2b. A lowercased address (Tutanota did this) still lands in the thread.
+	r = await inbound(lowered(to), mime({ from: tester, to: lowered(to), text: 'Lowercase works' }));
+	assert.equal(r.status, 200, JSON.stringify(r));
+	assert.equal(r.body.ok, true, JSON.stringify(r.body));
+	assert.ok(
+		(await comments()).some((c) => c.body === 'Lowercase works' && c.parentId === thread),
+		'lowercased address reply is in the right thread'
+	);
+	ok('a lowercased address still works');
 
 	const before = (await comments()).length;
 

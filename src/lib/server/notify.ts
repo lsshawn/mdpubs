@@ -302,8 +302,8 @@ export async function queueCommentNotifications(note: Note, c: NoteComment): Pro
  */
 function replySig(threadId: string, email: string): string {
 	return createHmac('sha256', LIVE_SECRET)
-		.update(`reply:${threadId}:${email.toLowerCase()}`)
-		.digest('base64url')
+		.update(`reply:${threadId.toLowerCase()}:${email.toLowerCase()}`)
+		.digest('hex')
 		.slice(0, 16);
 }
 
@@ -313,13 +313,17 @@ export function replyAddress(threadId: string, email: string): string | null {
 	return `r.${threadId}.${replySig(threadId, email)}@${domain}`;
 }
 
-/** The thread an inbound address names, if `sender` is who it was made for. */
+/**
+ * The thread an inbound address names (lowercased, since mail systems may
+ * lowercase the address), if `sender` is who it was made for. The signature is
+ * lowercase hex and signs the lowercased id, so a lowercased address still checks.
+ */
 export function threadFromReplyAddress(address: string, sender: string): string | null {
-	const m = /^r\.([A-Za-z0-9_-]{10,40})\.([A-Za-z0-9_-]{16})@/.exec(address.trim());
+	const m = /^r\.([A-Za-z0-9_-]{10,40})\.([A-Fa-f0-9]{16})@/i.exec(address.trim());
 	if (!m || !LIVE_SECRET) return null;
 	const want = Buffer.from(replySig(m[1], sender));
-	const got = Buffer.from(m[2]);
-	return want.length === got.length && timingSafeEqual(want, got) ? m[1] : null;
+	const got = Buffer.from(m[2].toLowerCase());
+	return want.length === got.length && timingSafeEqual(want, got) ? m[1].toLowerCase() : null;
 }
 
 // --- assigned threads -------------------------------------------------------

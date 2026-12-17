@@ -4,7 +4,7 @@
  * which posts it here. The address (`r.<thread>.<sig>@REPLY_DOMAIN`) was made
  * for one recipient, so only they can reply with it: see notify.ts replyAddress.
  */
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import PostalMime from 'postal-mime';
 import { db } from '#lib/server/db/index.js';
 import { note as noteTable, noteComment } from '#lib/server/db/schema.js';
@@ -41,15 +41,16 @@ export async function handleInbound(raw: ArrayBuffer, to: string): Promise<Inbou
 		return { ok: false, reason: 'automatic reply' };
 	}
 
-	const threadId = threadFromReplyAddress(to, from);
-	if (!threadId) return { ok: false, reason: 'unknown address', reject: true };
+	const wanted = threadFromReplyAddress(to, from);
+	if (!wanted) return { ok: false, reason: 'unknown address', reject: true };
 
 	const [root] = await db
-		.select({ noteId: noteComment.noteId })
+		.select({ id: noteComment.id, noteId: noteComment.noteId })
 		.from(noteComment)
-		.where(eq(noteComment.id, threadId))
+		.where(sql`lower(${noteComment.id}) = ${wanted}`)
 		.limit(1);
 	if (!root) return { ok: false, reason: 'thread not found', reject: true };
+	const threadId = root.id;
 	const [note] = await db.select().from(noteTable).where(eq(noteTable.id, root.noteId)).limit(1);
 	if (!note || note.deletedAt) return { ok: false, reason: 'document not found', reject: true };
 

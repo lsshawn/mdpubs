@@ -72,8 +72,14 @@
 			errorMessage = data.errorMessage;
 		} else {
 			success = true;
-			// eslint-disable-next-line svelte/no-navigation-without-resolve
-			goto(redirectTo, { replace: true, refreshAll: true });
+			if (redirectTo.startsWith('/api/')) {
+				// A server route (the company-domain handoff) that redirects off this
+				// site: goto() can't follow it, so leave with a full page load.
+				window.location.replace(redirectTo);
+			} else {
+				// eslint-disable-next-line svelte/no-navigation-without-resolve
+				goto(redirectTo, { replace: true, refreshAll: true });
+			}
 		}
 
 		isLoading = false;
