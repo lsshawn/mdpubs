@@ -530,7 +530,7 @@ export async function flushNotifications(): Promise<{ sent: number }> {
 			if (!mine.length) continue;
 
 			try {
-				const ok = await sendOne(email, pref.token, noteId, mine);
+				const ok = await sendOne(email, pref.token, noteId, mine, level);
 				if (ok) {
 					sent++;
 					today++;
@@ -756,7 +756,8 @@ async function sendOne(
 	email: string,
 	token: string,
 	noteId: number,
-	rows: NotifyOutbox[]
+	rows: NotifyOutbox[],
+	level: NotifyLevel
 ): Promise<boolean> {
 	const [n] = await db.select().from(noteTable).where(eq(noteTable.id, noteId)).limit(1);
 	if (!n || n.deletedAt) return false;
@@ -848,11 +849,15 @@ async function sendOne(
 	text.push(
 		'You get this because you commented on, were mentioned in, or own this document.',
 		muteLink ? `Stop emails for this thread: ${muteLink}` : '',
+		level === 'all' ? `Too many emails? Get one summary a day instead: ${manage}` : '',
 		`Email settings: ${manage}`
 	);
 	html.push(
 		`<p style="margin:24px 0 0;padding-top:12px;border-top:1px solid #d0d7de;color:#656d76;font-size:12px">`,
 		`You get this because you commented on, were mentioned in, or own this document.<br>`,
+		level === 'all'
+			? `Too many emails? <a href="${esc(manage)}" style="color:#656d76">Get one summary a day instead</a>.<br>`
+			: '',
 		muteLink
 			? `<a href="${esc(muteLink)}" style="color:#656d76">Stop emails for this thread</a> · `
 			: '',
