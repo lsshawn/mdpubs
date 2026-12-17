@@ -95,7 +95,7 @@ const PER_NOTE_MAX = 2000;
 const RATE_MAX = 12;
 const RATE_WINDOW_MS = 5 * 60 * 1000;
 /** New addresses one comment may tag. Each gets an email, so this keeps it from being a mailer. */
-const NEW_TAGS_MAX = 3;
+const NEW_TAGS_MAX = 20;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function parseCommentsConfig(note: Pick<Note, 'content' | 'fileExtension'>): CommentsConfig {

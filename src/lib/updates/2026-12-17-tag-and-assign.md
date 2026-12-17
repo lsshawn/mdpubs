@@ -21,7 +21,7 @@ Type `@ana@acme.com` and pick the email option. Ana gets the email, and she's ad
 
 The comment shows `@Ana`, never the address. A public document is public, so I didn't want an email sitting in the text for anyone to read.
 
-One comment can tag up to 3 new people.
+One comment can tag up to 20 new people.
 
 ## The first comment gives the thread to whoever it tags
 
