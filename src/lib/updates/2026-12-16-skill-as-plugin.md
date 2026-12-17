@@ -9,7 +9,7 @@ mdpubs-comments: true
 
 The mdpubs skill is a page of instructions your AI reads before it writes a document for you. It's how Claude knows where a signature box goes, how to turn on comments, and how to share a document with a guest.
 
-We add to it often. Sharing with guests shipped this week, and your AI only knows about it if its copy of the skill is new.
+I add to it often. Sharing with guests shipped this week, and your AI only knows about it if its copy of the skill is new.
 
 So from now on, install mdpubs as a plugin. A plugin updates itself.
 
@@ -55,7 +55,7 @@ Nothing to install. Add a connector with this address once:
 https://mdpubs.com/mcp
 ```
 
-The connector runs on our side, so it's always the newest version.
+The connector runs on my server, so it's always the newest version.
 
 ## Installed it with the curl command before?
 

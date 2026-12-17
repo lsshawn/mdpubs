@@ -11,17 +11,17 @@ mdpubs-comments: true
 
 Until now a document was either public or private. Public meant anyone with the link. Private meant only you, and your company if you filed it under one.
 
-That left a gap. A quote for one client. A contract draft for their lawyer. You don't want it on the open web, but two people outside your company need to read it.
+That left a gap. Say you've got a quote for one client, or a contract draft for their lawyer. You don't want it on the open web, but two people outside your company need to read it.
 
-Now you add them as guests.
+Now you can add them as guests.
 
-## Why it matters
+## Why not just send the public link?
 
 A public link gets forwarded. It ends up in a group chat, then in an inbox you've never heard of.
 
 A guest has to log in with the email you added. If the link gets forwarded, the wrong person sees a login page, not your prices.
 
-## Share it from the page
+## How to share it from the page
 
 1. Open your document and make it private.
 2. Click the gear, then **Share**.

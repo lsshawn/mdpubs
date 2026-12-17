@@ -1,17 +1,17 @@
 ---
 mdpubs: 44wJmFDl1l8ryN7MMQIFe
-title: Your letterhead, written once
+title: Write your letterhead once, and every document uses it
 date: 2026-12-16
 time: '14:37'
 summary: Save a letterhead or your standard terms as a company block, and drop it into any document with one line.
 mdpubs-comments: true
 ---
 
-Every proposal we sent had the company letterhead pasted at the top. Over time the copies drifted apart. One had the old phone number, another the old address.
+Every proposal I sent had the company letterhead pasted at the top. Over time the copies drifted apart. One had the old phone number, another had the old address.
 
-Now a company keeps that kind of thing as a block, and each document points to it.
+Now your company keeps that kind of thing as a block, and each document points to it.
 
-## Use a block
+## How to use a block
 
 Put one line where it goes, in any document filed under your company:
 
@@ -36,13 +36,13 @@ A block can take values. Write `{{title}}` in the block, then fill it from the d
 
 Use `\n` inside a value for a new line. If the letterhead should be the first thing on the page, add `mdpubs-header: none` to the frontmatter and the title and date above it go away.
 
-## Signed documents don't move
+## Signed documents keep the letterhead they were signed with
 
-A signed document keeps the letterhead it was signed with. Edit the block next year, and last year's signed contract still looks exactly the way it did when they signed it.
+Edit the block next year, and last year's signed contract still looks exactly the way it did when they signed it.
 
 Every save keeps the old version, so you can go back.
 
-## Where to edit them
+## Where you edit them
 
 Pick your company in the sidebar and open **Blocks**. You get the list, an editor with a live preview, and the history of each block.
 
@@ -57,3 +57,5 @@ mdpubs companies
 mdpubs blocks acme
 mdpubs blocks acme letterhead --save letterhead.html
 ```
+
+Start with whatever you paste most. For me that was the letterhead. What's yours?
