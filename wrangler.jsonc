@@ -91,7 +91,11 @@
 		"PUBLIC_STRIPE_YEARLY_LINK": "https://buy.stripe.com/fZu5kE4AUgjufZjafZ0oM1e",
 		// The live presence Worker (live/). Browsers connect here; LIVE_SECRET (a
 		// secret, same value in both Workers) signs their tickets.
-		"LIVE_URL": "wss://live.mdpubs.com"
+		"LIVE_URL": "wss://live.mdpubs.com",
+		// Comment emails carry a reply address on this domain: Email Routing's
+		// catch-all sends it to this Worker's email() handler (scripts/add-cron.mjs,
+		// src/lib/server/inbound.ts). Remove this to stop offering reply-by-email.
+		"REPLY_DOMAIN": "mdpubs.com"
 	},
 	// Who is on a note right now, live comments and note updates. The live/
 	// Worker must be deployed first (see live/wrangler.jsonc).
