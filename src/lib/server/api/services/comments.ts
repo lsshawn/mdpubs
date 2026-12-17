@@ -399,7 +399,8 @@ export async function addComment(
 		});
 		if (fresh.length) {
 			// Added as the note's author, whoever is commenting: a guest can bring someone in.
-			const res = await addGuests(note.userId, [note.publicId], fresh);
+			// No invite email: the mention email they get is the invite.
+			const res = await addGuests(note.userId, [note.publicId], fresh, false);
 			if (res.failed.length) {
 				throw new CommentError(`Could not add them as guests: ${res.failed[0].error}`);
 			}
@@ -589,4 +590,79 @@ export async function getCommentEdits(
 		.where(eq(noteCommentEdit.commentId, row.id))
 		.orderBy(desc(noteCommentEdit.createdAt), desc(noteCommentEdit.id));
 	return rows.map((r) => ({ before: r.bodyBefore, after: r.bodyAfter, at: r.createdAt.getTime() }));
+}
+
+/**
+ * A reply that came in by email (src/lib/server/inbound.ts). The address it was
+ * sent to proves it is the person it was made for, so no login is needed. It is
+ * posted as that person's account if their email has one, else as a guest named
+ * from the From line. Returns null when it should be dropped, with the reason.
+ */
+export async function addEmailReply(
+	note: Note,
+	threadId: string,
+	sender: { email: string; name: string },
+	body: string
+): Promise<{ comment: CommentDto } | { dropped: string }> {
+	if (!parseCommentsConfig(note).enabled) return { dropped: 'comments are off' };
+	body = body.trim().slice(0, BODY_MAX);
+	if (!body) return { dropped: 'empty reply' };
+
+	const [root] = await db
+		.select()
+		.from(noteComment)
+		.where(
+			and(
+				eq(noteComment.id, threadId),
+				eq(noteComment.noteId, note.id),
+				isNull(noteComment.parentId),
+				isNull(noteComment.deletedAt)
+			)
+		)
+		.limit(1);
+	if (!root) return { dropped: 'that thread was removed' };
+	if (root.resolvedAt) return { dropped: 'that thread is resolved' };
+
+	const email = sender.email.toLowerCase();
+	const since = new Date(Date.now() - 60 * 60 * 1000);
+	const [{ recent }] = await db
+		.select({ recent: sql<number>`count(*)` })
+		.from(noteComment)
+		.where(
+			and(
+				eq(noteComment.noteId, note.id),
+				gt(noteComment.createdAt, since),
+				sql`lower(${noteComment.authorEmail}) = ${email}`
+			)
+		);
+	if (Number(recent) >= 10) return { dropped: 'too many replies this hour' };
+
+	const [account] = await db
+		.select()
+		.from(userTable)
+		.where(sql`lower(${userTable.email}) = ${email}`)
+		.limit(1);
+	const authorName = (
+		account ? displayName(account) : sender.name.replace(/\s+/g, ' ').trim() || nameFromEmail(email)
+	).slice(0, NAME_MAX);
+
+	const [row] = await db
+		.insert(noteComment)
+		.values({
+			noteId: note.id,
+			parentId: root.id,
+			body,
+			userId: account?.id ?? null,
+			authorName,
+			authorEmail: email,
+			noteVersion: note.version ?? 1,
+			// An email has no browser to hold a delete key: only a manager can remove it.
+			authorKeyHash: null,
+			ipAddress: null
+		})
+		.returning();
+	later(queueCommentNotifications(note, row), 'Comment notifications');
+	return {
+		comment: toDto(row, account?.picture ?? null, note, null, null, false, null, [])
+	};
 }

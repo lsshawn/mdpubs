@@ -78,6 +78,7 @@
 		"lucide-svelte": "^0.522.0",
 		"marked-footnote": "^1.4.0",
 		"nanoid": "^5.1.6",
+		"postal-mime": "^4.2.1",
 		"sanitize-html": "^2.18.2",
 		"stripe": "^18.5.0",
 		"zod": "^3.25.76"

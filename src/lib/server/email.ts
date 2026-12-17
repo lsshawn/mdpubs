@@ -26,6 +26,8 @@ export type MailInput = {
 	html?: string;
 	/** Display name beside the address. The address itself is always ours. */
 	fromName?: string;
+	/** Where a reply goes, when it should not be to the From address. */
+	replyTo?: string;
 	headers?: Record<string, string>;
 };
 
@@ -41,6 +43,7 @@ export async function sendMail(m: MailInput): Promise<boolean> {
 		subject: m.subject,
 		...(m.text ? { text: m.text } : {}),
 		...(m.html ? { html: m.html } : {}),
+		...(m.replyTo ? { replyTo: m.replyTo } : {}),
 		...(m.headers ? { headers: m.headers } : {})
 	});
 	return true;

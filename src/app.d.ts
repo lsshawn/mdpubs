@@ -17,6 +17,9 @@ declare global {
 			// Domain check token from platform.openai.com/plugins (served at
 			// /.well-known/openai-apps-challenge). Set with `wrangler secret put`.
 			OPENAI_APPS_CHALLENGE?: string;
+			// Domain whose mail goes to this Worker's email() handler, e.g. reply.mdpubs.com.
+			// Unset: comment emails carry no reply-by-email address.
+			REPLY_DOMAIN?: string;
 		}
 	}
 

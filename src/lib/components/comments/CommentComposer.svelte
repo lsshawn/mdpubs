@@ -42,6 +42,7 @@
 
 <script lang="ts">
 	import { fly } from 'svelte/transition';
+	import { page } from '$app/state';
 
 	type Props = {
 		/** The signed-in viewer's name, or null for a guest. */
@@ -299,6 +300,14 @@
 	{#if error}
 		<p class="mc-error">{error}</p>
 	{/if}
+	{#if guest}
+		<p class="mc-hint mc-login">
+			Have an account?
+			<a href="/login?redirectTo={encodeURIComponent(page.url.pathname + page.url.search)}"
+				>Log in</a
+			>
+		</p>
+	{/if}
 	<div class="mc-row">
 		<span class="mc-who">
 			{#if !guest}
@@ -479,6 +488,12 @@
 	.mc-noemail {
 		color: color-mix(in oklch, var(--color-base-content) 50%, transparent);
 		font-size: 0.6875rem;
+	}
+	.mc-login {
+		margin-top: 0;
+	}
+	.mc-login a {
+		text-decoration: underline;
 	}
 	.mc-hint {
 		margin-top: -0.25rem;

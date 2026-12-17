@@ -28,6 +28,21 @@ export default {
 		}
 		return app.fetch(req, env, ctx);
 	},
+	// Mail for REPLY_DOMAIN (Cloudflare Email Routing): a reply to a comment email.
+	// Posted to /api/internal/inbound with the same one-run token as the cron.
+	async email(message, env, ctx) {
+		const token = crypto.randomUUID();
+		globalThis.__mdpubsCronToken = token;
+		const raw = await new Response(message.raw).arrayBuffer();
+		const req = new Request('https://' + (env.PUBLIC_DOMAIN || 'mdpubs.com') + '/api/internal/inbound', {
+			method: 'POST',
+			headers: { 'x-cron-token': token, 'x-mail-to': message.to, 'content-type': 'application/octet-stream' },
+			body: raw
+		});
+		const res = await app.fetch(req, env, ctx);
+		if (res.status === 422) message.setReject('This address does not take replies.');
+		else if (!res.ok) console.error('Inbound mail failed:', res.status, await res.text());
+	},
 	async scheduled(_controller, env, ctx) {
 		const token = crypto.randomUUID();
 		globalThis.__mdpubsCronToken = token;
@@ -45,4 +60,4 @@ export default {
 };
 `;
 fs.writeFileSync(file, src.replace(marker, 'const app = {') + tail);
-console.log('add-cron: scheduled handler added to', file);
+console.log('add-cron: scheduled and email handlers added to', file);

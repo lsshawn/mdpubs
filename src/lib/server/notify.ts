@@ -20,7 +20,9 @@
  * a mention.
  */
 import { and, desc, eq, gt, inArray, isNull, like, lt, lte, or, sql } from 'drizzle-orm';
-import { waitUntil } from 'cloudflare:workers';
+import { env, waitUntil } from 'cloudflare:workers';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { LIVE_SECRET } from '$app/env/private';
 import { db } from '#lib/server/db/index.js';
 import {
 	commentFollow,
@@ -289,6 +291,35 @@ export async function queueCommentNotifications(note: Note, c: NoteComment): Pro
 		await db.insert(notifyPref).values({ email: e }).onConflictDoNothing();
 	}
 	if (rows.some((r) => r.kind === 'mention')) await flushNotifications();
+}
+
+// --- reply by email ---------------------------------------------------------
+
+/**
+ * Where a comment email's Reply goes: `r.<thread>.<sig>@<REPLY_DOMAIN>`. The
+ * signature covers the thread and the recipient, so it only works as a reply
+ * from that person's own address. Null until REPLY_DOMAIN is set.
+ */
+function replySig(threadId: string, email: string): string {
+	return createHmac('sha256', LIVE_SECRET)
+		.update(`reply:${threadId}:${email.toLowerCase()}`)
+		.digest('base64url')
+		.slice(0, 16);
+}
+
+export function replyAddress(threadId: string, email: string): string | null {
+	const domain = env.REPLY_DOMAIN;
+	if (!domain || !LIVE_SECRET) return null;
+	return `r.${threadId}.${replySig(threadId, email)}@${domain}`;
+}
+
+/** The thread an inbound address names, if `sender` is who it was made for. */
+export function threadFromReplyAddress(address: string, sender: string): string | null {
+	const m = /^r\.([A-Za-z0-9_-]{10,40})\.([A-Za-z0-9_-]{16})@/.exec(address.trim());
+	if (!m || !LIVE_SECRET) return null;
+	const want = Buffer.from(replySig(m[1], sender));
+	const got = Buffer.from(m[2]);
+	return want.length === got.length && timingSafeEqual(want, got) ? m[1] : null;
 }
 
 // --- assigned threads -------------------------------------------------------
@@ -807,6 +838,9 @@ async function sendOne(
 	const muteLink =
 		threads.length === 1 ? `${manage}?thread=${encodeURIComponent(threads[0].tid)}` : null;
 	text.push(
+		threads.length === 1 && replyAddress(threads[0].tid, email)
+			? 'Reply to this email to add your reply to the thread.'
+			: '',
 		'You get this because you commented on, were mentioned in, or own this document.',
 		muteLink ? `Stop emails for this thread: ${muteLink}` : '',
 		level === 'all' ? `Too many emails? Get one summary a day instead: ${manage}` : '',
@@ -814,6 +848,9 @@ async function sendOne(
 	);
 	html.push(
 		`<p style="margin:24px 0 0;padding-top:12px;border-top:1px solid #d0d7de;color:#656d76;font-size:12px">`,
+		threads.length === 1 && replyAddress(threads[0].tid, email)
+			? `Reply to this email to add your reply to the thread.<br>`
+			: '',
 		`You get this because you commented on, were mentioned in, or own this document.<br>`,
 		level === 'all'
 			? `Too many emails? <a href="${esc(manage)}" style="color:#656d76">Get one summary a day instead</a>.<br>`
@@ -829,6 +866,7 @@ async function sendOne(
 		to: email,
 		subject,
 		fromName: brand,
+		replyTo: threads.length === 1 ? (replyAddress(threads[0].tid, email) ?? undefined) : undefined,
 		text: text.filter((l) => l !== null).join('\n'),
 		html: html.join(''),
 		headers: {
