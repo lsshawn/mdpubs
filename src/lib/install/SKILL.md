@@ -154,9 +154,30 @@ mdpubs-company: cgpt
   markdown breaks it up. Images need a full `https://` URL.
 - The user can also see and edit blocks at `__ORIGIN__/orgs` under Blocks.
 
-## 2. Publish
+## 2. Pull, then publish
+
+A published document changes on the web too: the owner edits it, a guest tags
+someone (that adds a guest to the frontmatter), a company block changes.
+Publishing your local file over that throws those changes away. So with any
+file that has an `mdpubs: <id>` line:
+
+- Run `mdpubs pull acme-proposal.md` before you edit it, and again right
+  before you publish. It merges the live version into the file and keeps your
+  unpublished edits. Do not skip it, and do not copy the web text over the file
+  by hand.
+- If it says "Merged with conflicts", the file now has `<<<<<<<` and `>>>>>>>`
+  lines around the parts you and someone else both changed. Read both sides,
+  keep what is right, delete the marker lines, then publish. `mdpubs publish`
+  refuses a file that still has markers.
+- `mdpubs publish` also refuses when the web version moved after your last
+  pull ("changed since you last pulled it"). Run `mdpubs pull`, then publish.
+- "No earlier copy to merge from": this machine has never pulled that file. The
+  live version is saved as `FILE.live.md`. Fold what you need into the file,
+  delete `FILE.live.md`, then run `mdpubs pull FILE.md --keep-mine`.
+- `mdpubs pull ID FILE.md` downloads a document you don't have locally.
 
 ```sh
+mdpubs pull acme-proposal.md
 mdpubs publish acme-proposal.md
 ```
 
@@ -190,8 +211,8 @@ Prints JSON: each comment's `id`, `body`, `authorName`, `quote` (the text it
 sits on), `parentId` for replies, and `resolvedAt` once it's dealt with. Skip
 resolved ones unless the user asks.
 
-When the user asks you to work through the feedback: change the markdown for
-each open comment, `mdpubs publish` the file, then answer and close it.
+When the user asks you to work through the feedback: `mdpubs pull` the file,
+change the markdown for each open comment, `mdpubs publish` the file, then answer and close it.
 
 ```sh
 mdpubs reply acme-proposal.md <comment-id> "Changed the deposit to 30%."

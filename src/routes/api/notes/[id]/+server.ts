@@ -68,6 +68,26 @@ export async function GET(event: RequestEvent): Promise<Response> {
 		const versionParam = url.searchParams.get('version');
 		const only = url.searchParams.get('only');
 
+		// `?raw=1`: the note's markdown exactly as stored, for `mdpubs pull`. The version
+		// comes back in a header. Only the people who manage the note get it, because
+		// the stored text holds the guests' emails.
+		if (url.searchParams.get('raw') === '1') {
+			if (!manages) {
+				return Response.json({ error: 'Only the author can pull this document.' }, { status: 403 });
+			}
+			const n =
+				isAdmin || auth.orgScope
+					? await noteService.getNoteByIdAdmin(noteId)
+					: await noteService.getNoteById(noteId, user?.id);
+			return new Response(n.content ?? '', {
+				headers: {
+					'content-type': 'text/markdown; charset=utf-8',
+					'x-note-version': String(n.version ?? 1),
+					'cache-control': 'private, no-store'
+				}
+			});
+		}
+
 		if (versionParam) {
 			const version = parseInt(versionParam);
 			if (isNaN(version))
@@ -179,6 +199,24 @@ export async function PUT(event: RequestEvent): Promise<Response> {
 		// `note_versions` row (see UpdateNoteRequest.skipVersion). Restricted to
 		// session auth: an API-key write is a deliberate sync from the nvim plugin or
 		// CLI, and those ARE the revision history we want to keep.
+		// `?base=N`: the version the caller last pulled. If the note has moved on, refuse
+		// rather than overwrite what someone else saved (the CLI asks for a pull first).
+		const base = event.url.searchParams.get('base');
+		if (base !== null) {
+			const current = await noteService.getNoteById(noteId, user.id);
+			const have = current.version ?? 1;
+			if (!/^\d+$/.test(base) || Number(base) !== have) {
+				return Response.json(
+					{
+						error: `This document changed since you last pulled it (it is at version ${have}). Run \`mdpubs pull\` first.`,
+						code: 'stale',
+						currentVersion: have
+					},
+					{ status: 409 }
+				);
+			}
+		}
+
 		const silent = event.url.searchParams.get('silent') === 'true' && !auth.usedApiKey;
 
 		const updatedNote = await noteService.updateNote(

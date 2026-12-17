@@ -2,6 +2,7 @@
 # mdpubs CLI: publish markdown as a document your client can sign on a phone.
 #
 #   mdpubs login            connect this machine to your mdpubs account
+#   mdpubs pull FILE.md     bring the live version into FILE.md, merging your edits
 #   mdpubs publish FILE.md  publish or update; prints the link to send
 #   mdpubs status FILE.md   who has signed (also takes a document id)
 #   mdpubs comments FILE.md            comments on the document, as JSON
@@ -24,6 +25,9 @@ ORIGIN="${MDPUBS_ORIGIN:-__ORIGIN__}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/mdpubs"
 AUTH="$CONFIG_DIR/auth-header"
 PENDING="$CONFIG_DIR/pending-login"
+# The copy each document had when it was last pulled or published, and its
+# version: what `pull` merges from and what `publish` checks against.
+SYNC_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/mdpubs/sync"
 CMD="${1:-}"
 
 # Which AI agent is running this. Sent with each call so mdpubs can see which
@@ -151,6 +155,87 @@ write_id() {
 	mv "$tmp" "$2"
 }
 
+sync_save() { mkdir -p "$SYNC_DIR" && cp "$2" "$SYNC_DIR/$1.md" && printf '%s\n' "$3" > "$SYNC_DIR/$1.v"; }
+synced_version() { cat "$SYNC_DIR/$1.v" 2>/dev/null || true; }
+# The note's version out of one-line JSON.
+version_of() { sed -n 's/.*"version":\([0-9][0-9]*\).*/\1/p' | head -n 1; }
+has_markers() { grep -q '^<<<<<<< ' "$1" && grep -q '^>>>>>>> ' "$1"; }
+
+# Bring the live version into FILE, keeping your unpublished edits. Merges three
+# ways: your file, the copy from the last pull or publish, and the live version.
+# Lines you and someone else both changed are left between <<<<<<< and >>>>>>>.
+#   --keep-mine  leave the file alone and take the live version as the new base
+cmd_pull() {
+	ref="${1:-}"
+	[ -n "$ref" ] || die "usage: mdpubs pull FILE.md [--keep-mine]"
+	keep=""
+	for a in "$@"; do [ "$a" = --keep-mine ] && keep=1; done
+	require_auth
+	if [ -f "$ref" ]; then
+		file="$ref"
+		id=$(frontmatter mdpubs "$file")
+		[ -n "$id" ] || die "that file has not been published yet, so there is nothing to pull."
+	else
+		id="$ref"; file="${2:-}"
+		case "$file" in ''|--*) die "usage: mdpubs pull FILE.md   or   mdpubs pull ID FILE.md" ;; esac
+	fi
+	tmp=$(mktemp -d)
+	trap 'rm -rf "$tmp"' EXIT
+	code=$(curl -sS -H @"$AUTH" -H "X-Mdpubs-Agent: $AGENT" -H "X-Mdpubs-Cmd: $CMD" -D "$tmp/head" -o "$tmp/live" -w '%{http_code}' "$ORIGIN/api/notes/$id?raw=1") ||
+		die "could not reach $ORIGIN"
+	case "$code" in
+		2??) ;;
+		*) die "$(json_field error < "$tmp/live" || true) (HTTP $code)" ;;
+	esac
+	ver=$(sed -n 's/^[Xx]-[Nn]ote-[Vv]ersion: *\([0-9][0-9]*\).*/\1/p' "$tmp/head" | tail -n 1)
+	[ -n "$ver" ] || die "the server did not say which version this is."
+
+	if [ ! -f "$file" ]; then
+		cp "$tmp/live" "$file"
+		sync_save "$id" "$file" "$ver"
+		echo "Pulled version $ver into $file."
+		return 0
+	fi
+	if cmp -s "$file" "$tmp/live"; then
+		sync_save "$id" "$file" "$ver"
+		echo "Already up to date (version $ver)."
+		return 0
+	fi
+	if [ -n "$keep" ]; then
+		sync_save "$id" "$tmp/live" "$ver"
+		echo "Kept $file as it is. Your next publish replaces version $ver."
+		return 0
+	fi
+	base="$SYNC_DIR/$id.md"
+	if [ ! -f "$base" ]; then
+		cp "$tmp/live" "$file.live.md"
+		die "there is no earlier copy to merge from, and $file differs from the live version. The live version is in $file.live.md. Fold what you need into $file, delete $file.live.md, then run: mdpubs pull $file --keep-mine"
+	fi
+	if cmp -s "$base" "$tmp/live"; then
+		sync_save "$id" "$tmp/live" "$ver"
+		echo "Nobody changed the live version (version $ver). Your edits are not published yet."
+		return 0
+	fi
+
+	cp "$file" "$tmp/mine"
+	if command -v git >/dev/null 2>&1; then
+		if git merge-file -p -L "your file" -L "last pulled" -L "live version" "$tmp/mine" "$base" "$tmp/live" > "$tmp/merged"; then rc=0; else rc=$?; fi
+		[ "$rc" -le 100 ] || die "could not merge."
+	elif command -v diff3 >/dev/null 2>&1; then
+		if diff3 -m -L "your file" -L "last pulled" -L "live version" "$tmp/mine" "$base" "$tmp/live" > "$tmp/merged"; then rc=0; else rc=$?; fi
+		[ "$rc" -le 1 ] || die "could not merge."
+	else
+		die "merging needs git or diff3 on the PATH."
+	fi
+	cp "$tmp/merged" "$file"
+	sync_save "$id" "$tmp/live" "$ver"
+	if [ "$rc" -gt 0 ]; then
+		echo "Merged with conflicts. Fix the lines between <<<<<<< and >>>>>>> in $file, then publish."
+	else
+		echo "Merged the live version (version $ver) into $file."
+	fi
+}
+
 cmd_publish() {
 	file="${1:-}"
 	[ -n "$file" ] && [ -f "$file" ] || die "usage: mdpubs publish FILE.md"
@@ -161,12 +246,17 @@ cmd_publish() {
 	[ -n "$title" ] || title=$(basename "$file" | sed 's/\.[^.]*$//')
 
 	if [ -n "$id" ]; then
-		res=$(request -X PUT --form-string "title=$title" -F "content=<$file" "$ORIGIN/api/notes/$id")
+		has_markers "$file" && die "$file still has merge markers (<<<<<<<). Fix them, then publish."
+		have=$(synced_version "$id")
+		[ -n "$have" ] || die "pull first, so nothing saved on the web gets overwritten: mdpubs pull $file"
+		res=$(request -X PUT --form-string "title=$title" -F "content=<$file" "$ORIGIN/api/notes/$id?base=$have")
 	else
 		res=$(request -X POST --form-string "title=$title" -F "content=<$file" -F "file_extension=md" "$ORIGIN/api/notes")
 		id=$(printf '%s' "$res" | json_field publicId)
 		[ -n "$id" ] && write_id "$id" "$file"
 	fi
+	new=$(printf '%s' "$res" | version_of)
+	if [ -n "$id" ] && [ -n "$new" ]; then sync_save "$id" "$file" "$new"; fi
 	url=$(printf '%s' "$res" | json_field url)
 	echo "Published: ${url:-$ORIGIN/$id}"
 }
@@ -318,6 +408,7 @@ cmd_whatsnew() {
 case "${1:-}" in
 	login) cmd_login ;;
 	logout) rm -f "$AUTH" "$PENDING"; echo "Logged out. Revoke the token at $ORIGIN/account too if this machine is gone." ;;
+	pull) shift; cmd_pull "$@" ;;
 	publish) shift; cmd_publish "$@" ;;
 	status) shift; cmd_status "$@" ;;
 	comments) shift; cmd_comments "$@" ;;
@@ -327,5 +418,5 @@ case "${1:-}" in
 	blocks) shift; cmd_blocks "$@" ;;
 	update) cmd_update ;;
 	whatsnew) shift; cmd_whatsnew "$@" ;;
-	*) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 1 ;;
+	*) sed -n '2,18s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac
