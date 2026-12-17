@@ -822,16 +822,35 @@ async function sendOne(
 		const anchor = t.root!.anchor as { quote?: string; text?: string } | null;
 		const about = cut((anchor?.quote || anchor?.text || '').trim(), 160);
 		if (about) {
-			text.push(`On: "${about}"`);
+			text.push(`On the text: "${about}"`, '');
 			html.push(
-				`<p style="margin:0 0 10px;padding-left:10px;border-left:3px solid #d0d7de;color:#656d76;font-size:14px">${esc(about)}</p>`
+				`<p style="margin:0 0 6px;color:#656d76;font-size:12px">On the text</p>`,
+				`<p style="margin:0 0 14px;padding-left:10px;border-left:3px solid #d0d7de;color:#656d76;font-size:14px">${esc(about)}</p>`
+			);
+		}
+		// The original comment always shows, so a reply is read against what it answers.
+		const root = t.root!;
+		if (!t.items.some((c) => c.id === root.id)) {
+			const body = cut(root.body, 500);
+			text.push(`ORIGINAL COMMENT by ${root.authorName}:`, `  ${body.replace(/\n/g, '\n  ')}`, '');
+			html.push(
+				`<div style="margin:0 0 14px;padding:10px 12px;border-radius:8px;background:#f6f8fa;border:1px solid #d0d7de">`,
+				`<div style="margin:0 0 4px;color:#656d76;font-size:12px;text-transform:uppercase;letter-spacing:.04em">Original comment</div>`,
+				`<strong>${esc(root.authorName)}</strong><br>${esc(body).replace(/\n/g, '<br>')}</div>`
 			);
 		}
 		for (const c of t.items) {
 			const body = cut(c.body, 800);
-			text.push(`${c.authorName}: ${body}`, '');
+			const isReply = !!c.parentId;
+			text.push(
+				`${isReply ? 'NEW REPLY' : 'NEW COMMENT'} from ${c.authorName}:`,
+				`  ${body.replace(/\n/g, '\n  ')}`,
+				''
+			);
 			html.push(
-				`<p style="margin:0 0 12px"><strong>${esc(c.authorName)}</strong><br>${esc(body).replace(/\n/g, '<br>')}</p>`
+				`<div style="margin:0 0 14px;${isReply ? 'margin-left:20px;' : ''}padding:10px 12px;border-radius:8px;background:#fff;border:1px solid #b6d4fe;border-left:4px solid #0969da">`,
+				`<div style="margin:0 0 4px;color:#0969da;font-size:12px;text-transform:uppercase;letter-spacing:.04em">${isReply ? 'New reply' : 'New comment'}</div>`,
+				`<strong>${esc(c.authorName)}</strong><br>${esc(body).replace(/\n/g, '<br>')}</div>`
 			);
 		}
 		text.push(`Reply: ${link}`, '');
