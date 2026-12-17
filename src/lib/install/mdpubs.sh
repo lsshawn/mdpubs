@@ -245,6 +245,12 @@ cmd_publish() {
 	title=$(frontmatter title "$file")
 	[ -n "$title" ] || title=$(basename "$file" | sed 's/\.[^.]*$//')
 
+	# What the server gets, kept as the base for the next pull. A new document's id
+	# is written into the file only after it is sent, so the live copy has no id line.
+	sent=$(mktemp)
+	trap 'rm -f "$sent"' EXIT
+	cp "$file" "$sent"
+
 	if [ -n "$id" ]; then
 		has_markers "$file" && die "$file still has merge markers (<<<<<<<). Fix them, then publish."
 		have=$(synced_version "$id")
@@ -256,7 +262,7 @@ cmd_publish() {
 		[ -n "$id" ] && write_id "$id" "$file"
 	fi
 	new=$(printf '%s' "$res" | version_of)
-	if [ -n "$id" ] && [ -n "$new" ]; then sync_save "$id" "$file" "$new"; fi
+	if [ -n "$id" ] && [ -n "$new" ]; then sync_save "$id" "$sent" "$new"; fi
 	url=$(printf '%s' "$res" | json_field url)
 	echo "Published: ${url:-$ORIGIN/$id}"
 }
