@@ -49,7 +49,7 @@
 		audit = false
 	}: Props = $props();
 
-	type Version = { version: number; at: Date | null; blocks: HistoryBlock[] };
+	type Version = { version: number; at: Date | null; by?: string; blocks: HistoryBlock[] };
 
 	/** Oldest first. */
 	let versions = $state.raw<Version[] | null>(null);
@@ -124,7 +124,13 @@
 			});
 			if (!res.ok) throw new Error();
 			const data: {
-				versions: { version: number; createdAt: string | number | null; content: string | null }[];
+				versions: {
+					version: number;
+					createdAt: string | number | null;
+					content: string | null;
+					/** Sent only to the author and signed-in members of the note's company. */
+					editorName?: string;
+				}[];
 			} = await res.json();
 			const list = data.versions
 				.map((v) => {
@@ -132,6 +138,7 @@
 					return {
 						version: v.version,
 						at: at && !isNaN(at.getTime()) ? at : null,
+						by: v.editorName,
 						blocks: splitBlocks(v.content ?? '')
 					};
 				})
@@ -343,7 +350,7 @@
 							onclick={() => (expanded[i] = !expanded[i])}
 						>
 							<span class="hp-when">
-								{when(v)}{k === 0 ? ' · current' : ''}
+								{when(v)}{v.by ? ` · ${v.by}` : ''}{k === 0 ? ' · current' : ''}
 							</span>
 							<span class="hp-summary">
 								{i === 0 ? 'First published' : summarize(changes[i])}

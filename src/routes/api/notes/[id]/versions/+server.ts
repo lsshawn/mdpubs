@@ -10,6 +10,54 @@ import { NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
 import { embedTokenOf, readEmbedGrant } from '#lib/server/embed.js';
 import { managesNote } from '#lib/server/guests.js';
 import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
+import { getOrgRole } from '#lib/server/org.js';
+import { db } from '#lib/server/db/index.js';
+import { user as userTable } from '#lib/server/db/schema.js';
+import { inArray } from 'drizzle-orm';
+
+/**
+ * Who saved each version. Only the note's author and members of its company
+ * (signed in) see it, as `editorName`; everyone else gets neither a name nor
+ * the account id.
+ */
+async function withEditors<T extends { userId?: string | null }>(
+	noteId: number,
+	versions: T[],
+	viewerId: string | undefined,
+	isAdmin: boolean
+): Promise<(Omit<T, 'userId'> & { userId?: string; editorName?: string })[]> {
+	const strip = () =>
+		versions.map((v) => {
+			const copy = { ...v };
+			delete copy.userId;
+			return copy as Omit<T, 'userId'>;
+		});
+	if (!viewerId && !isAdmin) return strip();
+	const note = await noteService.getNoteByIdAdmin(noteId);
+	const member =
+		isAdmin ||
+		note.userId === viewerId ||
+		(!!note.orgId && !!viewerId && !!(await getOrgRole(note.orgId, viewerId)));
+	if (!member) return strip();
+	const ids = [...new Set(versions.map((v) => v.userId).filter((x): x is string => !!x))];
+	const people = ids.length
+		? await db
+				.select({
+					id: userTable.id,
+					name: userTable.name,
+					username: userTable.username,
+					email: userTable.email
+				})
+				.from(userTable)
+				.where(inArray(userTable.id, ids))
+		: [];
+	const nameOf = new Map(people.map((p) => [p.id, p.name || p.username || p.email.split('@')[0]]));
+	return versions.map((v) => ({
+		...v,
+		userId: v.userId ?? undefined,
+		editorName: v.userId ? nameOf.get(v.userId) : undefined
+	}));
+}
 
 const noteService = new NoteService();
 
@@ -48,7 +96,8 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			if (limit) versions = versions.slice(0, limit);
 		}
 
-		const body = { versions, count: versions.length };
+		const named = await withEditors(noteId, versions, auth.user?.id, !!isAdmin);
+		const body = { versions: named, count: named.length };
 		const manages = isAdmin || (await managesNote(event.params.id!, auth.user?.id));
 		return Response.json(manages ? body : maskGuests(body));
 	} catch (error) {
