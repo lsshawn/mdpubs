@@ -58,6 +58,20 @@ footer link and the sitemap, which is the weakest internal linking Google
 accepts. **The single highest-leverage thing now is the owner sending the MCP
 directory submissions in growth/mcp-directories.md.**
 
+**Week of 2026-12-14 (day 21 of 90): missed the first step a third time.** 5
+marketing visitors against 400, 0 CTA clicks, 0 new paying, MRR still $8.25 from
+1 account. All 5 came from direct links, so still nothing outside this repo
+points at the site.
+
+Three weeks of page work have not moved the visitor line, because pages were
+never the constraint. The constraint is that the one distribution channel with a
+real chance — the MCP directories — has sat under Decisions for two weeks
+needing the owner, and the file it pointed at asked for more research than it
+admitted. This week went at that friction instead of at another page: the
+registry submission is now three commands against a `server.json` that is
+committed and checked, not a form to work out. Until the owner runs them, the
+visitor line stays where it is.
+
 Traffic is blocked on distribution, not on pages: there are 21 marketing pages
 and almost nobody arriving at them. The distribution channels queued below
 (directories, launches, posts) are what change that, and all of them hand
@@ -90,11 +104,16 @@ Monday 07:00 in company-os (seo-weekly). The card goes to WhatsApp at 09:00.
 - [ ] Studio/Team plan at $49-99/month: yes or no.
 - [ ] Approve the queued X and Reddit posts at the hub's /social, or turn on the
       veto window for X so drafts post unless stopped.
-- [ ] Send the MCP directory submissions. Copy and steps are ready in
-      growth/mcp-directories.md; each one needs a GitHub or site login this run
-      does not have. Check each submission URL before using it — they were not
-      verifiable from the coder run (no web access), though the product facts in
-      that file were read from the code.
+- [ ] **Publish MdPubs to the official MCP registry.** Three commands, nothing to
+      write: `brew install mcp-publisher`, `mcp-publisher login github` (authorise
+      as the GitHub user **lsshawn**), `mcp-publisher publish`, run from a clone of
+      this repo. `server.json` is committed at the root and checked against the
+      live schema. This is the single highest-leverage thing on the list and the
+      only one that is now pure typing.
+- [ ] Then the other MCP directories, in the order in growth/mcp-directories.md:
+      Glama first, because the awesome-remote-mcp-servers PR will not be merged
+      without a Glama listing to link to. Smithery, mcp.so and PulseMCP were not
+      reachable from the coder run, so open those four before relying on them.
 
 ## Next
 
@@ -110,6 +129,14 @@ Monday 07:00 in company-os (seo-weekly). The card goes to WhatsApp at 09:00.
       files the hubs and the sitemap read, so a new page appears here with no
       second edit. Before this, those 17 pages had one footer link each and the
       sitemap; /mcp had neither.
+- [x] 2026-12-21: `server.json` at the repo root, so publishing to the official
+      MCP registry is three commands instead of a research task. Checked against
+      the live schema that day. Fixed three wrong things in
+      growth/mcp-directories.md: MdPubs needs no npm package to be listed
+      (remote-only servers publish metadata alone), the tool list named 4 of the
+      9 tools, and the awesome-mcp-servers PR was aimed at the wrong list —
+      hosted servers go to awesome-remote-mcp-servers, which will not merge a PR
+      without a Glama listing to link to, so Glama has to come first.
 - [ ] Launch kit: Show HN, Product Hunt, Indie Hackers and r/ClaudeAI posts in
       growth/launch.md, one launch per week from 2026-12-08.
 - [ ] Proposal templates folder (`<profession> proposal template`), 10 pages,

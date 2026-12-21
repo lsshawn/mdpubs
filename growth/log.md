@@ -2,6 +2,16 @@
 
 Newest first. One line per change: date, what, and the number it should move.
 
+- 2026-12-21: `server.json` at the repo root turns the official MCP registry submission
+  into three commands (`brew install mcp-publisher`, `login github`, `publish`) with nothing
+  left to write or look up. Checked against the live 2025-12-11 schema. Also corrected
+  growth/mcp-directories.md, which was wrong on three counts: it implied an npm package was
+  needed (a remote-only server publishes metadata alone), it listed 4 of the 9 tools, and it
+  sent the awesome-mcp-servers PR to the list for self-hosted servers instead of
+  awesome-remote-mcp-servers, which needs a Glama listing first. Moves: visitors. Three weeks
+  at 1-5 visitors is a distribution problem, and the registry is the one channel that was
+  blocked only by how much work the owner had to do to start it.
+
 - 2026-12-14: a "Before you start" section in the landing page body names and links all 10
   contract templates, the 3 guides, the 3 comparison pages and /mcp, each tagged with a
   `body-link` Umami event. The lists come from the same content files the hubs and the

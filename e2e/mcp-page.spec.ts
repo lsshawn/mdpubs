@@ -6,6 +6,7 @@
  * every MCP directory listing, the /llms.txt connect line and the guides send
  * people to.
  */
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 
 test('a visitor opening /mcp gets the connect page, not a 405', async ({ page }) => {
@@ -93,6 +94,28 @@ test('DELETE stays a 405 and never falls through to the page', async ({ request 
 	const res = await request.delete('/mcp');
 	expect(res.status()).toBe(405);
 	expect(res.headers()['allow']).toBe('POST');
+});
+
+test('server.json describes the endpoint the MCP server actually serves', async ({ request }) => {
+	// This file is what `mcp-publisher publish` sends to the official MCP
+	// registry, so a stale URL here lists a connector that does not answer.
+	// The registry rejects a description over 100 characters.
+	const server = JSON.parse(readFileSync(new URL('../server.json', import.meta.url), 'utf8'));
+
+	expect(server.name).toMatch(/^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
+	expect(server.description.length).toBeLessThanOrEqual(100);
+	expect(server.remotes).toHaveLength(1);
+	expect(server.remotes[0].type).toBe('streamable-http');
+
+	// The advertised URL must be this server's MCP endpoint: posting JSON to it
+	// reaches the transport (401 without a token), not the HTML page.
+	expect(server.remotes[0].url).toBe('https://mdpubs.com/mcp');
+	const res = await request.post(new URL(server.remotes[0].url).pathname, {
+		headers: { accept: 'application/json, text/event-stream' },
+		data: { jsonrpc: '2.0', id: 1, method: 'initialize' }
+	});
+	expect(res.status()).toBe(401);
+	expect(res.headers()['www-authenticate']).toContain('oauth-protected-resource');
 });
 
 test('/mcp is listed in the sitemap and open to AI crawlers in robots.txt', async ({ request }) => {
