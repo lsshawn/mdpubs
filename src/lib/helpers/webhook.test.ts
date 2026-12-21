@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanEvents, cleanUrl, signature, verifySignature, wants } from './webhook.ts';
+import { createHmac } from 'node:crypto';
+import {
+	cleanEvents,
+	cleanUrl,
+	signature,
+	signatureHeaders,
+	verifySignature,
+	wants
+} from './webhook.ts';
 
 test('no events, or "*", means every event', () => {
 	assert.deepEqual(cleanEvents(undefined), ['*']);
@@ -36,4 +44,14 @@ test('a signature checks out, and fails when the body, secret or time is off', (
 	assert.equal(verifySignature('other', header, body, 1_000_010), false);
 	assert.equal(verifySignature('s3cret', header, body, 1_000_000 + 301), false);
 	assert.equal(verifySignature('s3cret', null, body, 1_000_010), false);
+});
+
+test('the headers also carry the generic V2 pair, so a receiver such as Hermes checks them itself', () => {
+	const body = '{"event":"comment.created"}';
+	const h = signatureHeaders('s3cret', 1_000_000, body);
+	assert.equal(h['x-mdpubs-signature'], signature('s3cret', 1_000_000, body));
+	assert.equal(h['x-webhook-timestamp'], '1000000');
+	// Hermes checks hex HMAC-SHA256 of "<timestamp>.<body>" against X-Webhook-Signature-V2.
+	const want = createHmac('sha256', 's3cret').update(`1000000.${body}`).digest('hex');
+	assert.equal(h['x-webhook-signature-v2'], want);
 });

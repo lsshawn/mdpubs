@@ -7,7 +7,8 @@
  * the hook keeps its last status and error so the owner can see it failing.
  *
  * Body: { id, event, at, note: { id, title, version, tags, url }, data }.
- * Headers: x-mdpubs-event, x-mdpubs-delivery, x-mdpubs-signature (see helpers/webhook.ts).
+ * Headers: x-mdpubs-event, x-mdpubs-delivery, x-mdpubs-signature, and the same HMAC as x-webhook-timestamp +
+ * x-webhook-signature-v2 for generic receivers (see helpers/webhook.ts).
  */
 import { randomBytes } from 'node:crypto';
 import { and, asc, eq, isNull } from 'drizzle-orm';
@@ -17,7 +18,7 @@ import { webhook, type Note, type Webhook } from '#lib/server/db/schema.js';
 import {
 	cleanEvents,
 	cleanUrl,
-	signature,
+	signatureHeaders,
 	wants,
 	type HookDto,
 	type WebhookEvent
@@ -180,7 +181,7 @@ async function post(
 				'user-agent': 'mdpubs-webhooks/1',
 				'x-mdpubs-event': event,
 				'x-mdpubs-delivery': id,
-				'x-mdpubs-signature': signature(h.secret, Math.floor(Date.now() / 1000), body)
+				...signatureHeaders(h.secret, Math.floor(Date.now() / 1000), body)
 			},
 			body,
 			signal: AbortSignal.timeout(10_000)

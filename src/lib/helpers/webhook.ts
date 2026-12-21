@@ -81,6 +81,20 @@ export function signature(secret: string, t: number, body: string): string {
 	return `t=${t},v1=${v1}`;
 }
 
+/**
+ * The signing headers for a body sent at `t`: mdpubs' own, plus the same HMAC as
+ * the generic `X-Webhook-Signature-V2` / `X-Webhook-Timestamp` pair that Hermes
+ * and other receivers check without custom code.
+ */
+export function signatureHeaders(secret: string, t: number, body: string): Record<string, string> {
+	const own = signature(secret, t, body);
+	return {
+		'x-mdpubs-signature': own,
+		'x-webhook-timestamp': String(t),
+		'x-webhook-signature-v2': own.split('v1=')[1]
+	};
+}
+
 /** Checks a signature header; rejects one older than `toleranceSec`. */
 export function verifySignature(
 	secret: string,
