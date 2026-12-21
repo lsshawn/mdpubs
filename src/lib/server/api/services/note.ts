@@ -26,7 +26,8 @@ import type { Note, NoteVersion } from '#lib/server/db/schema.js';
 import { uploadFile, deleteFiles, deleteFolder, normalizeImageMap } from '#lib/server/storage.js';
 import type { R2Bucket } from '@cloudflare/workers-types';
 import { config } from '../config';
-import { canReadPrivateNote, resolveNoteOrg } from '#lib/server/org.js';
+import { BadRequestError } from '../http';
+import { canReadPrivateNote, getOrgRole, resolveNoteOrg } from '#lib/server/org.js';
 import { settingsFromFrontmatter } from '#lib/helpers/frontmatter-settings.js';
 import { renderNumberedCode } from '#lib/helpers/code-lines.js';
 import { keepReferencedImages } from '#lib/helpers/image-refs.js';
@@ -596,9 +597,14 @@ export class NoteService {
 			throw new NotFoundError('Note not found');
 		}
 
-		if (existingNote.userId !== userId) {
+		// The author, or any member of the company the note is filed under, may
+		// edit it. The note stays the author's; each saved version records who
+		// made it (note_versions.user_id), so the history shows every change.
+		const isAuthor = existingNote.userId === userId;
+		if (!isAuthor && !(existingNote.orgId && (await getOrgRole(existingNote.orgId, userId)))) {
 			throw new NoteNotOwnedError('Note does not belong to you');
 		}
+		const authorId = existingNote.userId;
 
 		// Lock-on-first-signature: once any signature exists, the signed body is
 		// frozen. Reject edits that would change the canonical body a signer signed.
@@ -639,7 +645,12 @@ export class NoteService {
 
 		// Handle file uploads and/or content changes to determine the new imageMap
 		if (updateData.files && Object.keys(updateData.files).length > 0) {
-			const newUploadsMap = await this.uploadAndMapFiles(bucket, noteId, userId, updateData.files);
+			const newUploadsMap = await this.uploadAndMapFiles(
+				bucket,
+				noteId,
+				authorId,
+				updateData.files
+			);
 			const result = this.injectImageMapIntoContent(content, newUploadsMap);
 			finalContent = result.content;
 			finalImageMap = result.imageMap;
@@ -703,6 +714,12 @@ export class NoteService {
 		// Re-resolve the org from the (possibly edited) frontmatter every update so
 		// changing `mdpubs-company` moves the note, and removing it demotes it.
 		noteUpdateData.orgId = await this.resolveOrgForContent(finalContent, userId, defaultOrgId);
+		// A colleague edits the note inside its company; only the author can move it.
+		if (!isAuthor && noteUpdateData.orgId !== existingNote.orgId) {
+			throw new BadRequestError(
+				"Only the note's author can move it to another company or out of one."
+			);
+		}
 
 		const updatedNote = await this.db.updateNote(noteId, noteUpdateData);
 		if (updateData.content !== undefined) {
