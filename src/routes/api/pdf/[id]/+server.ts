@@ -1,0 +1,95 @@
+/**
+ * /api/pdf/<publicId>?s=<print settings> — the note as an A4 PDF, made by a
+ * headless Chrome (Cloudflare Browser Run). A phone's own print dialog lays the
+ * page out however it likes; this gives every device the same pages as desktop
+ * Chrome, page numbers included.
+ *
+ * Who sees what: a public note is rendered as an anonymous visitor and cached at
+ * the edge per version, so a reader's login never leaks into a shared copy. A
+ * private note is rendered with the reader's own session cookie (the browser
+ * sees exactly what they see, a login gate included) and is never cached.
+ */
+import { error } from '@sveltejs/kit';
+import { env, waitUntil } from 'cloudflare:workers';
+import { and, eq, isNull } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.js';
+import { note as noteTable } from '#lib/server/db/schema.js';
+import { sessionCookieName } from '#lib/server/auth.js';
+import type { RequestHandler } from './$types';
+
+/** One 0/1 per print-menu switch, in PrintMenu's order. Anything else: defaults. */
+const SETTINGS = /^[01]{6}$/;
+
+function edgeCache(): Cache | null {
+	const c = (globalThis as { caches?: { default?: Cache } }).caches;
+	return c?.default ?? null;
+}
+
+function fileName(title: string): string {
+	const base = title
+		.replace(/[^\p{L}\p{N} ._-]+/gu, '')
+		.trim()
+		.slice(0, 80);
+	return `${base || 'document'}.pdf`;
+}
+
+export const GET: RequestHandler = async ({ params, url, cookies }) => {
+	if (!env.BROWSER) error(503, 'PDF download is not set up');
+
+	const [row] = await db
+		.select({
+			title: noteTable.title,
+			version: noteTable.version,
+			updatedAt: noteTable.updatedAt,
+			isPrivate: noteTable.isPrivate
+		})
+		.from(noteTable)
+		.where(and(eq(noteTable.publicId, params.id), isNull(noteTable.deletedAt)));
+	if (!row) error(404, 'Not found');
+
+	const s = url.searchParams.get('s') ?? '';
+	const page = new URL(`/${params.id}`, url.origin);
+	if (SETTINGS.test(s)) page.searchParams.set('print', s);
+
+	const session = cookies.get(sessionCookieName);
+	const cacheable = !row.isPrivate;
+	// Version and edit time both: a block (letterhead) edit bumps updatedAt only.
+	const cacheKey = `${url.origin}/api/pdf/${params.id}?s=${s}&v=${row.version}-${+(row.updatedAt ?? 0)}`;
+	const cache = cacheable ? edgeCache() : null;
+	const hit = await cache?.match(cacheKey);
+	if (hit) {
+		const fresh = new Response(hit.body, hit);
+		fresh.headers.set('Cache-Control', 'private, no-store');
+		return fresh;
+	}
+
+	const res = await env.BROWSER.quickAction('pdf', {
+		url: page.href,
+		cookies:
+			!cacheable && session
+				? [{ name: sessionCookieName, value: session, url: url.origin }]
+				: undefined,
+		gotoOptions: { waitUntil: 'networkidle2', timeout: 30000 },
+		pdfOptions: { format: 'a4', printBackground: true, preferCSSPageSize: true }
+	});
+	if (!res.ok) {
+		console.error('pdf render failed', res.status, await res.text().catch(() => ''));
+		error(502, 'Could not make the PDF. Try again, or use Print from the menu.');
+	}
+	console.log('pdf rendered', params.id, 'browser ms', res.headers.get('X-Browser-Ms-Used'));
+
+	const pdf = await res.arrayBuffer();
+	const headers = {
+		'Content-Type': 'application/pdf',
+		'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fileName(row.title))}`
+	};
+	// The edge copy is keyed by version, so it can live a day. The reader's
+	// browser must not keep the unversioned URL, or an edit wouldn't show.
+	if (cache) {
+		const stored = new Response(pdf, {
+			headers: { ...headers, 'Cache-Control': 'public, max-age=86400' }
+		});
+		waitUntil(cache.put(cacheKey, stored));
+	}
+	return new Response(pdf, { headers: { ...headers, 'Cache-Control': 'private, no-store' } });
+};

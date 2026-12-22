@@ -12,6 +12,8 @@ declare global {
 			IMAGES: import('@cloudflare/workers-types').ImagesBinding;
 			// Static assets (static/), e.g. the TTF fonts the OG cards read.
 			ASSETS: import('@cloudflare/workers-types').Fetcher;
+			// Browser Run: headless Chrome that renders notes to PDF (/api/pdf).
+			BROWSER?: import('@cloudflare/workers-types').BrowserRun;
 			// The mdpubs-live Worker (live/): presence rooms, one per note.
 			LIVE?: { notify(noteId: string, msg: unknown): Promise<void> };
 			// Domain check token from platform.openai.com/plugins (served at

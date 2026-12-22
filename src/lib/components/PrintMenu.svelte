@@ -19,6 +19,24 @@
 
 	const STORAGE_KEY = 'mdpubs:print-settings';
 
+	// The switches as one 0/1 each, for the PDF link (/api/pdf/<id>?s=…). The
+	// server hands it to the headless browser as ?print=…, which has no saved choices.
+	const KEYS: (keyof PrintSettings)[] = [
+		'header',
+		'toc',
+		'footnotes',
+		'links',
+		'smartBreaks',
+		'sectionBreaks'
+	];
+	export function encodePrintSettings(s: PrintSettings): string {
+		return KEYS.map((k) => (s[k] ? '1' : '0')).join('');
+	}
+	export function decodePrintSettings(code: string | null): PrintSettings | null {
+		if (!code || !/^[01]{6}$/.test(code)) return null;
+		return Object.fromEntries(KEYS.map((k, i) => [k, code[i] === '1'])) as PrintSettings;
+	}
+
 	/** The viewer's saved choices, or the defaults. Browser only. */
 	export function loadPrintSettings(): PrintSettings {
 		try {
@@ -39,15 +57,28 @@
 </script>
 
 <script lang="ts">
-	import { Printer } from 'lucide-svelte';
+	import { Download, Printer } from 'lucide-svelte';
 
 	let {
 		settings = $bindable(),
 		hasToc = false,
-		hasFootnotes = false
-	}: { settings: PrintSettings; hasToc?: boolean; hasFootnotes?: boolean } = $props();
+		hasFootnotes = false,
+		pdfUrl = null
+	}: {
+		settings: PrintSettings;
+		hasToc?: boolean;
+		hasFootnotes?: boolean;
+		/** /api/pdf/<id>: a PDF made on the server, the same on every device. */
+		pdfUrl?: string | null;
+	} = $props();
 
 	let open = $state(false);
+	// A download gives the page no "done" event; reset the label after a while.
+	let downloading = $state(false);
+	function startDownload() {
+		downloading = true;
+		setTimeout(() => (downloading = false), 8000);
+	}
 	let button = $state<HTMLButtonElement | null>(null);
 	let pos = $state('');
 
@@ -185,10 +216,35 @@
 					</li>
 				{/each}
 			</ul>
-			<button type="button" class="btn mt-3 w-full btn-sm btn-primary" onclick={print}>
-				<Printer size={14} />
-				Print or save PDF
-			</button>
+			{#if pdfUrl}
+				<!-- A phone's print dialog lays the page out its own way; the server's
+				     PDF matches desktop. So Download comes first, Print second. -->
+				<!-- eslint-disable svelte/no-navigation-without-resolve -->
+				<a
+					href={`${pdfUrl}?s=${encodePrintSettings(settings)}`}
+					class="btn mt-3 w-full btn-sm btn-primary"
+					download
+					onclick={startDownload}
+				>
+					{#if downloading}
+						<span class="loading loading-xs loading-spinner"></span>
+						Making the PDF…
+					{:else}
+						<Download size={14} />
+						Download PDF
+					{/if}
+				</a>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+				<button type="button" class="btn mt-2 w-full btn-ghost btn-sm" onclick={print}>
+					<Printer size={14} />
+					Print
+				</button>
+			{:else}
+				<button type="button" class="btn mt-3 w-full btn-sm btn-primary" onclick={print}>
+					<Printer size={14} />
+					Print or save PDF
+				</button>
+			{/if}
 		</div>
 	{/if}
 </div>

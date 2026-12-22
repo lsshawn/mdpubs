@@ -23,6 +23,7 @@
 	import HistoryPanel from '#lib/components/HistoryPanel.svelte';
 	import PrintMenu, {
 		DEFAULT_PRINT_SETTINGS,
+		decodePrintSettings,
 		loadPrintSettings,
 		type PrintSettings
 	} from '#lib/components/PrintMenu.svelte';
@@ -128,6 +129,11 @@
 
 	// Get note from server-loaded data
 	let note = $derived(data.note);
+	// A document that writes its own "Contents" section shouldn't print a second one.
+	// A document that writes its own "Contents" section shouldn't print a second one.
+	const hasOwnContents = $derived(
+		((note?.toc ?? []) as TocItem[]).some((t) => /^(table of )?contents$/i.test(t.title.trim()))
+	);
 	// The top of the page from the frontmatter: a letterhead and the header style.
 	const letterhead = $derived(letterheadFrom(note?.frontmatter));
 	const mediumHeader = $derived(mediumHeaderFrom(note?.frontmatter));
@@ -238,7 +244,9 @@
 		if (showDiffs) {
 			return; // Don't setup scroll spy etc for diff view
 		}
-		printSettings = loadPrintSettings();
+		// ?print=… comes from the PDF route: the headless browser has no saved choices.
+		printSettings =
+			decodePrintSettings(new URLSearchParams(location.search).get('print')) ?? loadPrintSettings();
 		// Capture phase on window, so this runs before SvelteKit's router (which
 		// listens on <html>) can treat the superscript as an in-page link and
 		// scroll to the note at the bottom. Attached right away, not after the
@@ -1133,7 +1141,7 @@
 							{/if}
 
 							<!-- Paper-only table of contents: on screen it lives in the sidebar. -->
-							{#if note?.toc?.length > 0}
+							{#if note?.toc?.length > 0 && !hasOwnContents}
 								<nav class="print-toc hidden print:block" data-print-part="toc">
 									<div class="print-toc-title">Contents</div>
 									{@render printTocList(note.toc as TocItem[])}
@@ -1173,7 +1181,8 @@
 									{/if}
 									<PrintMenu
 										bind:settings={printSettings}
-										hasToc={note?.toc?.length > 0}
+										hasToc={note?.toc?.length > 0 && !hasOwnContents}
+										pdfUrl={note?.publicId ? `/api/pdf/${note.publicId}` : null}
 										{hasFootnotes}
 									/>
 									{#if data.history || signAudit}
@@ -1316,8 +1325,21 @@
 	--------------------------------------------------------------------------- */
 	@media print {
 		/* Tight but professional page margin around every printed page. */
+		/* Margins a printer can hold, and page numbers (Chrome and Edge; iPhone
+		   Safari and Firefox ignore margin boxes). */
 		@page {
-			margin: 0.4in 0.45in;
+			margin: 16mm 16mm 18mm;
+			@bottom-right {
+				content: counter(page) ' of ' counter(pages);
+				font: 8pt sans-serif;
+				color: #777;
+			}
+		}
+
+		/* 16px is a screen size. Everything in .prose is in rem or em, so this
+		   scales the whole document down to paper type. */
+		:global(html) {
+			font-size: 12.5px !important;
 		}
 
 		/* Let content flow: drop screen-only min-heights and scroll clipping that
@@ -1385,7 +1407,7 @@
 		   would push them past the page end and clip them. */
 		:global([data-print-smart='on'] .prose pre),
 		:global([data-print-smart='on'] .prose blockquote),
-		:global([data-print-smart='on'] .prose table) {
+		:global([data-print-smart='on'] .prose table:has(tr:nth-child(20))) {
 			break-inside: auto;
 			page-break-inside: auto;
 		}
@@ -1537,14 +1559,38 @@
 			overflow-wrap: anywhere !important;
 		}
 
-		/* A tall table can legitimately need more than one page; forcing it whole
-		   would otherwise push it off the end. Repeat the header on each page. */
+		/* Smart breaks keep a table under 20 rows whole. A longer one runs on from
+		   where it starts, so it doesn't jump a page and leave a gap; its header
+		   repeats on each page. */
 		:global(.prose table) {
-			break-inside: auto;
-			page-break-inside: auto;
+			font-size: 0.92em;
 		}
 		:global(.prose thead) {
 			display: table-header-group;
+		}
+
+		/* Up to 7 columns: each column as wide as its text needs. `fixed` above
+		   gives "No." the same width as a paragraph and splits figures mid-number.
+		   Tables with 8+ columns keep `fixed` so nothing runs off the paper. */
+		:global(.prose table:not(:has(tr > :nth-child(8)))) {
+			table-layout: auto !important;
+		}
+		:global(.prose table:not(:has(tr > :nth-child(8))) :is(th, td)) {
+			overflow-wrap: break-word !important; /* whole words stay whole */
+			word-break: normal !important;
+			max-width: 22em !important; /* a long address or code wraps here */
+		}
+		/* Narrow tables: a date like "15 January" stays on one line. */
+		:global(.prose table:not(:has(tr > :nth-child(6))) td:not([align])) {
+			min-width: 6.5em;
+		}
+
+		/* Pictures drawn for the screen column don't need the full paper width;
+		   at 100% a tall one jumps a page and leaves a gap. */
+		:global(.prose > svg),
+		:global(.prose figure svg),
+		:global(.prose > p > img) {
+			max-width: 82% !important;
 		}
 	}
 
