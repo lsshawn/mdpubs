@@ -17,6 +17,7 @@
 	import Logo from '#lib/components/Logo.svelte';
 	import CompanySwitcher from '#lib/components/CompanySwitcher.svelte';
 	import FeedbackWidget from '#lib/components/FeedbackWidget.svelte';
+	import { activeOrgFor, withOrg as orgHref } from '#lib/workspace.js';
 	import type { LayoutData } from './$types';
 
 	let { data, children }: { data: LayoutData; children: Snippet } = $props();
@@ -28,18 +29,16 @@
 	let feedbackName = $state('');
 
 	/**
-	 * The active workspace comes from `?org=<slug>` so it survives reloads and
-	 * shared links. An unknown or non-member slug resolves to null (Personal)
+	 * The active workspace comes from `?org=<slug>`, or the company in an
+	 * /orgs/<id> path, so it survives reloads and shared links. An unknown or non-member slug resolves to null (Personal)
 	 * rather than erroring — the list here only ever contains orgs the user
 	 * belongs to, so this doubles as the membership check.
 	 */
-	let activeOrg = $derived(
-		data.orgs.find((o) => o.slug === page.url.searchParams.get('org')) ?? null
-	);
+	let activeOrg = $derived(activeOrgFor(page.url, data.orgs));
 
 	/** Preserve the workspace across sidebar navigation. */
 	function withOrg(path: string): string {
-		return activeOrg ? `${path}?org=${activeOrg.slug}` : path;
+		return orgHref(path, activeOrg);
 	}
 
 	/**
@@ -51,24 +50,24 @@
 	 */
 	let nav = $derived([
 		{ label: 'Notes', href: withOrg('/notes'), icon: FileText, match: '/notes' },
-		{ label: 'Guests', href: '/account/guests', icon: UserPlus, match: '/account/guests' },
+		{ label: 'Guests', href: withOrg('/account/guests'), icon: UserPlus, match: '/account/guests' },
 		...(activeOrg
 			? [
 					{
 						label: 'Members',
-						href: `/orgs/${activeOrg.id}/members`,
+						href: withOrg(`/orgs/${activeOrg.id}/members`),
 						icon: Users,
 						match: `/orgs/${activeOrg.id}/members`
 					},
 					{
 						label: 'Blocks',
-						href: `/orgs/${activeOrg.id}/blocks?org=${activeOrg.slug}`,
+						href: withOrg(`/orgs/${activeOrg.id}/blocks`),
 						icon: Blocks,
 						match: `/orgs/${activeOrg.id}/blocks`
 					},
 					{
 						label: 'Company settings',
-						href: `/orgs/${activeOrg.id}`,
+						href: withOrg(`/orgs/${activeOrg.id}`),
 						icon: Building2,
 						// Exact-match so "Company settings" isn't highlighted on the
 						// nested /members and /blocks pages, which have their own entries.
@@ -83,7 +82,7 @@
 	let accountMenuOpen = $state(false);
 
 	/**
-	 * True while a navigation changes the active workspace, i.e. `?org=` differs
+	 * True while a navigation changes the active workspace, i.e. it differs
 	 * between the current and target URLs. Scoped this narrowly on purpose: every
 	 * other navigation keeps its own loading affordances, and swapping the whole
 	 * page for a skeleton on ordinary link clicks would be a downgrade.
@@ -91,7 +90,7 @@
 	let switchingWorkspace = $derived.by(() => {
 		const to = navigating.to?.url;
 		if (!to) return false;
-		return to.searchParams.get('org') !== page.url.searchParams.get('org');
+		return activeOrgFor(to, data.orgs)?.id !== activeOrg?.id;
 	});
 
 	function isActive(item: { match: string; exact?: boolean }): boolean {
@@ -236,7 +235,7 @@
 						>
 							<li>
 								<a
-									href={resolve('/(app)/account')}
+									href={withOrg(resolve('/(app)/account'))}
 									class="flex items-center gap-2"
 									onclick={() => {
 										accountMenuOpen = false;

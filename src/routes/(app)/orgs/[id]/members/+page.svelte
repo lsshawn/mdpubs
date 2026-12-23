@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { KeyRound, MailPlus } from 'lucide-svelte';
+	import { withOrg } from '#lib/workspace.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -202,6 +203,6 @@
 			<code class="rounded bg-base-200 px-1">{data.org.slug}</code>; removing them from this company
 			revokes that access without touching their key.
 		</p>
-		<a href="/account" class="btn btn-sm mt-4">Generate my API key</a>
+		<a href={withOrg('/account', data.org)} class="btn btn-sm mt-4">Generate my API key</a>
 	</section>
 </div>

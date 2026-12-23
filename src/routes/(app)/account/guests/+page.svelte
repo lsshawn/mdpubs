@@ -7,6 +7,7 @@
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
 	import Icon from '@iconify/svelte';
+	import { activeOrgFor, withOrg } from '#lib/workspace.js';
 	import PagePicker from './PagePicker.svelte';
 
 	let { data, form } = $props();
@@ -31,7 +32,8 @@
 	let picked = $derived(selected.filter((e) => data.guests.some((g) => g.email === e)));
 	let allPicked = $derived(data.guests.length > 0 && picked.length === data.guests.length);
 
-	const guestHref = (email: string) => `?guest=${encodeURIComponent(email)}`;
+	let activeOrg = $derived(activeOrgFor(page.url, data.orgs));
+	const guestHref = (email: string) => withOrg(`?guest=${encodeURIComponent(email)}`, activeOrg);
 	const label = (g: { name: string | null; email: string }) => g.name || g.email;
 
 	/** Pages any of these guests can open: what "Remove pages" can take away. */
@@ -96,7 +98,11 @@
 	{/if}
 	{#if open}
 		<!-- One guest -->
-		<a href="?" class="btn mb-4 btn-ghost btn-sm" data-sveltekit-noscroll>
+		<a
+			href={withOrg('/account/guests', activeOrg)}
+			class="btn mb-4 btn-ghost btn-sm"
+			data-sveltekit-noscroll
+		>
 			<Icon icon="ph:arrow-left" class="h-4 w-4" /> All guests
 		</a>
 		<div class="mb-6 flex flex-wrap items-center gap-4">

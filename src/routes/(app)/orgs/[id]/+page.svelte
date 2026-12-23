@@ -1,6 +1,7 @@
 <script lang="ts">
 	import CopyableText from '#lib/components/CopyableText.svelte';
 	import OrgWebhooks from './OrgWebhooks.svelte';
+	import { withOrg } from '#lib/workspace.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -94,7 +95,9 @@
 
 <div class="mx-auto max-w-2xl text-base-content">
 	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-	<a href="/orgs" class="text-sm text-primary hover:underline">&larr; All accounts</a>
+	<a href={withOrg('/orgs', data.org)} class="text-sm text-primary hover:underline"
+		>&larr; All accounts</a
+	>
 	<h1 class="mt-2 mb-1 text-3xl font-bold">{data.org.name}</h1>
 	<p class="mb-8 text-base-content/60">
 		Slug <code class="rounded bg-base-200 px-1">{data.org.slug}</code> · your role: {data.role}

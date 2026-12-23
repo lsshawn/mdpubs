@@ -2,6 +2,7 @@
 	import { Building2, Check, ChevronsUpDown, Plus, User } from 'lucide-svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { withOrg } from '#lib/workspace.js';
 
 	type Org = { id: string; slug: string; name: string; role: string };
 
@@ -126,7 +127,7 @@
 			     want doesn't exist yet. -->
 			<li class="mt-1 border-t border-base-300 pt-2">
 				<a
-					href="/orgs"
+					href={withOrg('/orgs', active)}
 					onclick={() => (open = false)}
 					class="btn btn-primary btn-sm w-full justify-center gap-2"
 				>

@@ -3,13 +3,17 @@
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import CopyableText from '#lib/components/CopyableText.svelte';
 	import { config } from '#lib/config.js';
+	import { activeOrgFor, withOrg } from '#lib/workspace.js';
 	import Icon from '@iconify/svelte';
 	let apiKey: string | null = $state(null);
 	let readOnlyApiKey: string | null = $state(null);
 
 	let { data, form } = $props();
+
+	let activeOrg = $derived(activeOrgFor(page.url, data.orgs));
 
 	let username = $state(data.user.username ?? '');
 	let updatingUsername = $state(false);
@@ -123,7 +127,9 @@
 			<p class="py-2 text-base-content/70">
 				See everyone you shared a page with, and add or remove their pages.
 			</p>
-			<a href={resolve('/(app)/account/guests')} class="btn btn-sm">Manage guests</a>
+			<a href={withOrg(resolve('/(app)/account/guests'), activeOrg)} class="btn btn-sm"
+				>Manage guests</a
+			>
 		</div>
 
 		<div class="mb-10">
@@ -185,7 +191,7 @@
 				</span>
 			</p>
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-			<a href="/orgs" class="btn btn-outline">Manage accounts</a>
+			<a href={withOrg('/orgs', activeOrg)} class="btn btn-outline">Manage accounts</a>
 		</div>
 
 		<div class="mb-10">
