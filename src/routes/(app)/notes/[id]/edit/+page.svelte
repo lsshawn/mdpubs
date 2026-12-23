@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { beforeNavigate, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { NOTE_PROSE } from '#lib/helpers/note-prose.js';
 	import { formatDateTime } from '#lib/helpers/index.js';
 	import { onMount } from 'svelte';
 	import { watchEmbedHeights } from '#lib/helpers/embed-frames.js';
@@ -393,7 +394,7 @@
 	Layout stays put between modes. The header is the same row in both; the
 	toolbar and editor notices live inside the editor pane, which slides in from
 	the left (its width animates from 0), so the preview never jumps down. The
-	preview keeps one reading width (max-w-3xl) in both modes.
+	preview keeps one reading width (max-w-4xl) in both modes.
 -->
 <div class="flex h-[calc(100vh-4rem)] flex-col">
 	<header class="flex flex-wrap items-center gap-2 border-b border-base-300 px-4 py-2">
@@ -607,7 +608,7 @@
 			aria-label="Preview"
 			class="min-h-0 min-w-0 flex-1 overflow-y-auto bg-base-100"
 		>
-			<div class="mx-auto max-w-3xl p-6 pb-24">
+			<div class="mx-auto max-w-4xl p-6 pb-24">
 				{#if showSource && mode === 'edit'}
 					<pre class="overflow-x-auto text-xs text-base-content"><code>{previewHtml}</code></pre>
 				{:else}
@@ -615,9 +616,7 @@
 						Rendered by our own server-side pipeline from the author's own
 						markdown, matching how the published page injects it.
 					-->
-					<article
-						class="prose max-w-none text-base-content [overflow-wrap:anywhere] [--tw-prose-body:var(--color-base-content)] [--tw-prose-headings:var(--color-base-content)] [--tw-prose-bold:var(--color-base-content)] [--tw-prose-links:var(--color-primary)] [--tw-prose-quotes:var(--color-base-content)] [--tw-prose-code:var(--color-base-content)] [--tw-prose-captions:var(--color-base-content)] [--tw-prose-counters:var(--color-base-content)] [--tw-prose-bullets:var(--color-base-content)] [--tw-prose-hr:var(--color-base-300)] [--tw-prose-quote-borders:var(--color-base-300)] [--tw-prose-th-borders:var(--color-base-300)] [--tw-prose-td-borders:var(--color-base-300)] [&_pre]:border [&_pre]:border-base-300 [&_pre]:bg-base-200 [&_pre]:text-base-content [&_pre_code]:bg-transparent [&_pre_code]:text-base-content [&_code]:[overflow-wrap:anywhere] [&_img]:max-w-full [&_video]:max-w-full [&_pre]:overflow-x-auto [&_pre]:[overflow-wrap:normal] [&_table]:block [&_table]:w-full [&_table]:max-w-full [&_table]:overflow-x-auto [&_th]:whitespace-normal [&_td]:whitespace-normal"
-					>
+					<article class={NOTE_PROSE}>
 						<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 						{@html previewHtml}
 					</article>
