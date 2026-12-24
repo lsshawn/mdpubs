@@ -116,6 +116,98 @@ test('pinned notes, boards and recent notes sit in the sidebar', async ({ page, 
 	await expect(nav.getByText('Pinned')).toHaveCount(0);
 });
 
+test('a board in the sidebar opens the board, from any page', async ({ page, request }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	const note = await publish(request, `${MARK} roadmap`, 'Q1 roadmap.');
+	const board = await publish(
+		request,
+		`${MARK} board`,
+		'Our work.',
+		'mdpubs-view: board\nmdpubs-view-from: tag:e2e-act-task\n'
+	);
+	// Shows the key in its text, as the boards update does: a note, not a board.
+	await publish(
+		request,
+		`${MARK} how boards work`,
+		'Add this to the frontmatter:\n\n```yaml\nmdpubs-view: board\nmdpubs-view-from: tag:task\n```'
+	);
+	const nav = page.getByRole('navigation', { name: 'Main' });
+	await page.goto('/notes');
+	await expect(nav.getByRole('link', { name: `${MARK} how boards work` })).toHaveAttribute(
+		'href',
+		/\/edit$/
+	);
+	await expect(nav.getByRole('link', { name: `${MARK} board` })).toHaveAttribute(
+		'href',
+		/\/board$/
+	);
+	for (const from of ['/notes', `/notes/${note}/edit`]) {
+		await page.goto(from);
+		await page.waitForLoadState('networkidle');
+		await nav.getByRole('link', { name: `${MARK} board` }).click();
+		await expect(page, `from ${from}`).toHaveURL(new RegExp(`/notes/${board}/board`));
+		await expect(page.getByRole('heading', { name: `${MARK} board` })).toBeVisible();
+	}
+	expect(errors).toEqual([]);
+});
+
+test('a slow page shows its own skeleton, and the sidebar marks it at once', async ({
+	page,
+	request
+}) => {
+	const board = await publish(
+		request,
+		`${MARK} board`,
+		'Our work.',
+		'mdpubs-view: board\nmdpubs-view-from: tag:e2e-act-task\n'
+	);
+	await page.goto('/notes');
+	await page.waitForLoadState('networkidle');
+	// Hold the board's data for a second, as a slow connection would.
+	let release!: () => void;
+	const held = new Promise<void>((r) => (release = r));
+	await page.route(`**/notes/${board}/board/__data.json*`, async (route) => {
+		await held;
+		await route.continue();
+	});
+	const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', {
+		name: `${MARK} board`
+	});
+	await link.click();
+	await expect(link).toHaveAttribute('aria-current', 'page');
+	await expect(page.getByTestId('page-skeleton')).toHaveAttribute('data-kind', 'board');
+	release();
+	await expect(page.getByRole('heading', { name: `${MARK} board` })).toBeVisible();
+	await expect(page.getByTestId('page-skeleton')).toHaveCount(0);
+});
+
+test('a fast page change shows no skeleton', async ({ page, request }) => {
+	const note = await publish(request, `${MARK} roadmap`, 'Q1 roadmap.');
+	await page.goto('/notes');
+	await page.waitForLoadState('networkidle');
+	let flashed = false;
+	await page.exposeFunction('sawSkeleton', () => (flashed = true));
+	await page.evaluate(() => {
+		new MutationObserver(() => {
+			if (document.querySelector('[data-testid="page-skeleton"]'))
+				(window as unknown as { sawSkeleton: () => void }).sawSkeleton();
+		}).observe(document.body, { childList: true, subtree: true });
+	});
+	await page
+		.getByRole('navigation', { name: 'Main' })
+		.getByRole('link', { name: `${MARK} roadmap` })
+		.hover();
+	await page.waitForLoadState('networkidle');
+	await page
+		.getByRole('navigation', { name: 'Main' })
+		.getByRole('link', { name: `${MARK} roadmap` })
+		.click();
+	await expect(page).toHaveURL(`/notes/${note}/edit`);
+	await expect(page.getByRole('button', { name: 'Pin' })).toBeVisible();
+	expect(flashed).toBe(false);
+});
+
 test('MCP: my tasks are cards assigned to me that are not done, and comments for me', async ({
 	request
 }) => {

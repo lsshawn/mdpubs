@@ -2,6 +2,8 @@
  * /api/notes/[id]/versions — version history (optionally with diffs). Native port
  * of the old Hono `/notes/:id/versions`.
  */
+import { hideInternal } from '#lib/helpers/internal.js';
+import { seesInternal } from '#lib/server/org.js';
 import { type RequestEvent } from '@sveltejs/kit';
 import { optionalApiAuth, isAuthError } from '#lib/server/api/auth.js';
 import { resolveNoteId } from '#lib/server/api/http.js';
@@ -84,16 +86,20 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			limit = 10;
 		}
 
+		// Outsiders see each version, and each diff, without internal sections.
+		const insider = isAdmin || (await seesInternal(event.params.id!, auth.user?.id));
+		const see = insider ? undefined : hideInternal;
 		let versions;
 		if (withDiffs) {
 			versions = isAdmin
 				? await noteService.getNoteVersionsWithDiffsAdmin(noteId, limit)
-				: await noteService.getNoteVersionsWithDiffs(noteId, user?.id, limit);
+				: await noteService.getNoteVersionsWithDiffs(noteId, user?.id, limit, see);
 		} else {
 			versions = isAdmin
 				? await noteService.getNoteVersionsAdmin(noteId)
 				: await noteService.getNoteVersions(noteId, user?.id);
 			if (limit) versions = versions.slice(0, limit);
+			if (see) versions = versions.map((v) => ({ ...v, content: see(v.content ?? '') }));
 		}
 
 		const named = await withEditors(noteId, versions, auth.user?.id, !!isAdmin);

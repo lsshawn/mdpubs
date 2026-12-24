@@ -104,3 +104,26 @@ html {
 		position-try-fallbacks: flip-block, flip-inline;
 	}
 }
+
+/*
+	Internal sections (<!-- mdpubs-internal -->): only the author and the note's
+	company get them, so mark them for those readers. Guests never receive the
+	text at all (src/lib/helpers/internal.ts); this is a label, not the lock.
+*/
+.prose .mdpubs-internal {
+	position: relative;
+	margin: 1.5em 0;
+	padding: 1.75em 1em 0.25em;
+	border: 1px dashed var(--color-warning);
+	border-radius: var(--radius-box, 0.5rem);
+	background: color-mix(in oklab, var(--color-warning) 6%, transparent);
+}
+.prose .mdpubs-internal::before {
+	content: 'Internal: guests and the public don’t see this';
+	position: absolute;
+	top: 0.5em;
+	left: 1em;
+	font-size: 0.75em;
+	font-weight: 600;
+	color: color-mix(in oklab, var(--color-warning-content, currentColor) 70%, currentColor);
+}

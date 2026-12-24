@@ -15,6 +15,7 @@
  * The signing lock (updateNote's body-hash check), stripLeadingFrontmatter, and
  * all content canonicalization are kept BYTE-FAITHFUL.
  */
+import { hideInternal, showInternal } from '#lib/helpers/internal.js';
 import {
 	database,
 	NotFoundError,
@@ -470,7 +471,9 @@ export class NoteService {
 
 	private async _generateVersionsWithDiffs(
 		noteId: number,
-		versions: NoteVersion[]
+		versions: NoteVersion[],
+		/** What this reader may see of each version (hideInternal for outsiders). */
+		see: (content: string) => string = (c) => c
 	): Promise<NoteVersionWithDiff[]> {
 		if (versions.length === 0) {
 			return [];
@@ -482,12 +485,12 @@ export class NoteService {
 			const currentVersion = versions[i];
 			const previousVersion = versions[i + 1]; // versions are sorted desc
 
-			const toContent = currentVersion.content || '';
+			const toContent = see(currentVersion.content || '');
 			// For the oldest version in the (potentially sliced) list, we need to get its actual predecessor
 			let fromContent = '';
 			let fromVersionNumber = 0;
 			if (previousVersion) {
-				fromContent = previousVersion.content || '';
+				fromContent = see(previousVersion.content || '');
 				fromVersionNumber = previousVersion.version;
 			} else if (currentVersion.version > 1) {
 				const predecessor = await this.db.getNoteVersionByNoteIdAndVersion(
@@ -495,7 +498,7 @@ export class NoteService {
 					currentVersion.version - 1
 				);
 				if (predecessor) {
-					fromContent = predecessor.content || '';
+					fromContent = see(predecessor.content || '');
 					fromVersionNumber = predecessor.version;
 				}
 			}
@@ -511,6 +514,7 @@ export class NoteService {
 
 			versionsWithDiffs.push({
 				...currentVersion,
+				content: toContent,
 				diff: this.formatPatch(patch)
 			});
 		}
@@ -522,7 +526,8 @@ export class NoteService {
 	async getNoteVersionsWithDiffs(
 		noteId: number,
 		userId?: string,
-		limit?: number
+		limit?: number,
+		see?: (content: string) => string
 	): Promise<NoteVersionWithDiff[]> {
 		let versions = await this.getNoteVersions(noteId, userId); // This already does ownership check
 
@@ -530,7 +535,7 @@ export class NoteService {
 			versions = versions.slice(0, limit);
 		}
 
-		return this._generateVersionsWithDiffs(noteId, versions);
+		return this._generateVersionsWithDiffs(noteId, versions, see);
 	}
 
 	// Get all versions of a note with diffs (admin only)
@@ -552,13 +557,14 @@ export class NoteService {
 		noteId: number,
 		fromVersion: number,
 		toVersion: number,
-		userId?: string
+		userId?: string,
+		see: (content: string) => string = (c) => c
 	): Promise<string> {
 		const fromNoteVersion = await this.getNoteVersion(noteId, fromVersion, userId);
 		const toNoteVersion = await this.getNoteVersion(noteId, toVersion, userId);
 
-		const fromContent = fromNoteVersion.content || '';
-		const toContent = toNoteVersion.content || '';
+		const fromContent = see(fromNoteVersion.content || '');
+		const toContent = see(toNoteVersion.content || '');
 
 		const patch = diff.structuredPatch(
 			`note-v${fromVersion}`,
@@ -882,7 +888,16 @@ export class NoteService {
 		content: string,
 		imageMap?: Record<string, string> | null,
 		/** Company blocks by name (loadNoteBlocks); markers render empty without them. */
-		options: { blocks?: Map<string, string>; showMissing?: boolean } = {}
+		options: {
+			blocks?: Map<string, string>;
+			showMissing?: boolean;
+			/**
+			 * Internal sections (src/lib/helpers/internal.ts): 'show' marks them for
+			 * the note's company; anything else drops them, so a caller that forgets
+			 * to choose never shows one to a guest.
+			 */
+			internal?: 'show' | 'hide';
+		} = {}
 	): {
 		frontmatter: Record<string, unknown>;
 		markdownBody: string;
@@ -891,6 +906,8 @@ export class NoteService {
 	} {
 		// A sheet note keeps `=SUM(...)` in its file; readers see the values.
 		if (isSheet(content)) content = withComputedValues(content);
+		const showsInternal = options.internal === 'show';
+		if (!showsInternal) content = hideInternal(content);
 
 		let toc: TocItem[] = [];
 		let contentWithoutToc = content;
@@ -956,7 +973,7 @@ export class NoteService {
 		// still render as absolute URLs instead of 404ing relative to the note.
 		const mapForRendering = normalizeImageMap(imageMap || parsed.data.imageMap);
 
-		let markdownToRender = parsed.content;
+		let markdownToRender = showsInternal ? showInternal(parsed.content) : parsed.content;
 
 		if (mapForRendering && Object.keys(mapForRendering).length > 0) {
 			// Replace all markdown file syntax with the mapped URLs

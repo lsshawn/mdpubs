@@ -15,9 +15,11 @@
 		UserPlus,
 		Kanban,
 		Pin,
-		History
+		History,
+		Inbox
 	} from 'lucide-svelte';
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, beforeNavigate } from '$app/navigation';
+	import PageSkeleton from '#lib/components/PageSkeleton.svelte';
 	import { browser } from '$app/env';
 	import { navigating, page } from '$app/state';
 	import Logo from '#lib/components/Logo.svelte';
@@ -55,9 +57,18 @@
 		icon: typeof FileText;
 		match: string;
 		exact?: boolean;
+		/** A number after the label, when it arrives (it streams in after the page). */
+		count?: Promise<number>;
 	};
 
 	let workspaceNav = $derived<NavItem[]>([
+		{
+			label: 'Inbox',
+			href: withOrg('/inbox'),
+			icon: Inbox,
+			match: '/inbox',
+			count: data.inboxCount
+		},
 		{ label: 'Notes', href: withOrg('/notes'), icon: FileText, match: '/notes' },
 		{
 			label: 'Trash',
@@ -132,12 +143,14 @@
 		{ label: 'API keys', href: withOrg('/account'), icon: KeyRound, match: '/account', exact: true }
 	]);
 
+	// Where the person is going, as soon as they click: the sidebar marks it
+	// at once instead of after the page's data arrives.
+	let here = $derived(navigating.to?.url ?? page.url);
+
 	function isActive(item: NavItem): boolean {
-		const path = item.exact
-			? page.url.pathname === item.match
-			: page.url.pathname.startsWith(item.match);
+		const path = item.exact ? here.pathname === item.match : here.pathname.startsWith(item.match);
 		// ?view= only means trash on the notes list itself, not on a form's responses.
-		const view = page.url.pathname === '/notes' ? page.url.searchParams.get('view') : null;
+		const view = here.pathname === '/notes' ? here.searchParams.get('view') : null;
 		return path && (view ?? undefined) === item.view;
 	}
 
@@ -150,9 +163,8 @@
 	});
 
 	/**
-	 * True while a navigation changes the active workspace. Scoped this narrowly
-	 * on purpose: other navigations keep their own loading states, and a skeleton
-	 * on every link click would be a downgrade.
+	 * True while a navigation changes the active workspace: every scoped load
+	 * refetches, and the old company's rows must not pass for the new one's.
 	 */
 	let switchingWorkspace = $derived.by(() => {
 		const to = navigating.to?.url;
@@ -166,7 +178,26 @@
 
 	// Mobile drawer; the sidebar is always visible from `lg` up.
 	let drawerOpen = $state(false);
-	afterNavigate(() => (drawerOpen = false));
+	/**
+	 * Opening another page: if its data takes longer than 100ms, show the
+	 * shape of that page instead of leaving the old one up looking dead. Fast
+	 * loads (most, with hover preloading) never flash a skeleton. Changing only
+	 * the query (filters, search) keeps the page, which has its own states.
+	 */
+	let slowNav = $state(false);
+	let navTimer: ReturnType<typeof setTimeout> | undefined;
+	beforeNavigate((nav) => {
+		clearTimeout(navTimer);
+		slowNav = false;
+		if (nav.willUnload || !nav.to || nav.to.url.pathname === page.url.pathname) return;
+		navTimer = setTimeout(() => (slowNav = true), 100);
+	});
+	afterNavigate(() => {
+		clearTimeout(navTimer);
+		slowNav = false;
+		drawerOpen = false;
+	});
+	let loadingRoute = $derived(slowNav && navigating.to ? (navigating.to.route.id ?? '') : null);
 
 	let userMenu = $state<HTMLElement>();
 	let displayName = $derived(data.user?.name || data.user?.username || data.user?.email || '');
@@ -206,6 +237,16 @@
 					>
 						<item.icon class="h-4 w-4 flex-shrink-0" />
 						<span class="truncate">{item.label}</span>
+						{#if item.count}
+							{#await item.count then n}
+								{#if n}
+									<span
+										class="ml-auto badge badge-sm badge-primary tabular-nums"
+										aria-label="{n} waiting">{n}</span
+									>
+								{/if}
+							{/await}
+						{/if}
 					</a>
 				</li>
 			{/each}
@@ -262,20 +303,8 @@
 			</header>
 
 			<main class="flex-1 p-4 md:p-6">
-				{#if switchingWorkspace}
-					<!-- Switching companies refetches every scoped load. A skeleton stops
-					     anyone reading the old company's rows as the new one's. -->
-					<div class="mx-auto max-w-6xl" aria-busy="true" aria-live="polite">
-						<span class="sr-only">Loading workspace…</span>
-						<div class="skeleton h-7 w-56"></div>
-						<div class="skeleton mt-2 h-4 w-80"></div>
-						<div class="skeleton mt-6 h-9 w-full max-w-sm"></div>
-						<div class="mt-4 space-y-2">
-							{#each Array(8), i (i)}
-								<div class="skeleton h-11 w-full"></div>
-							{/each}
-						</div>
-					</div>
+				{#if switchingWorkspace || loadingRoute !== null}
+					<PageSkeleton route={switchingWorkspace ? null : loadingRoute} />
 				{:else}
 					{@render children()}
 				{/if}
@@ -286,7 +315,11 @@
 	<div class="drawer-side z-20">
 		<label for="dashboard-drawer" aria-label="Close menu" class="drawer-overlay"></label>
 
-		<aside class="flex h-full w-64 flex-col bg-base-200" aria-label="Sidebar">
+		<aside
+			class="flex h-full w-64 flex-col bg-base-200"
+			aria-label="Sidebar"
+			data-sveltekit-preload-code="viewport"
+		>
 			<div class="px-4 pt-4 pb-2">
 				<a href={withOrg('/notes')} aria-label="mdpubs home">
 					<Logo class="h-7 w-auto" />

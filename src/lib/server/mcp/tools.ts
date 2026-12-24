@@ -93,7 +93,8 @@ Rules:
 - End the frontmatter with a one-line key such as mdpubs-sign: true, never with a list. A list that is the last key is ignored.
 - Write for a phone: short paragraphs, small tables.
 - Once anyone signs, the document locks and can't be edited. Get the wording right before the user sends the link.
-- Company documents (mdpubs-company: SLUG in the frontmatter) can pull in the company's reusable blocks, such as a letterhead or standard terms, with a line of its own: <!-- mdpubs-block: letterhead -->. Call list_blocks first and use a block wherever one fits instead of retyping it.`;
+- Company documents (mdpubs-company: SLUG in the frontmatter) can pull in the company's reusable blocks, such as a letterhead or standard terms, with a line of its own: <!-- mdpubs-block: letterhead -->. Call list_blocks first and use a block wherever one fits instead of retyping it.
+- Text only the company should see (costs, margins, notes to the team) goes between a line <!-- mdpubs-internal --> and a line <!-- /mdpubs-internal -->. The author and company members see it marked; guests, signers and the public never get it.`;
 
 /** How to write a form. Sent in the publish_form tool. */
 export const FORM_GUIDE = `A form is a markdown note that people fill in one question at a time at its link. No account needed to answer.
@@ -852,7 +853,7 @@ export async function callTool(
 						from.push({ key: key.toLowerCase(), value: String(value) });
 				const cards = await viewCards(
 					{ id: -1, userId: user.id, orgId },
-					{ kind: 'table', from, group: 'status', columns: [], fields: [] }
+					{ kind: 'table', from, group: 'status', columns: [], fields: [], date: 'due' }
 				);
 				return ok(
 					JSON.stringify(

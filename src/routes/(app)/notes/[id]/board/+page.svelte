@@ -6,10 +6,32 @@
 	 * changes from teammates and from Neovim show up without a reload.
 	 */
 	import { enhance } from '$app/forms';
-	import { invalidate } from '$app/navigation';
+	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { ArrowLeft, FileText, Kanban, Plus, Table2 } from 'lucide-svelte';
+	import {
+		ArrowLeft,
+		CalendarDays,
+		ChevronLeft,
+		ChevronRight,
+		FileText,
+		Kanban,
+		Mountain,
+		Plus,
+		Table2
+	} from 'lucide-svelte';
+	import MonthView, { type CalItem } from '#lib/components/calendar/MonthView.svelte';
+	import AgendaView from '#lib/components/calendar/AgendaView.svelte';
+	import HillChart, { type HillItem } from '#lib/components/HillChart.svelte';
+	import {
+		isDayKey,
+		localToday,
+		monthLabel,
+		formatDayLabel,
+		stepKey,
+		type CalMode
+	} from '#lib/calendar.js';
+	import { dayOf, hillOf, type ViewKind } from '#lib/records.js';
 	import type { Card } from '#lib/server/views.js';
 	import PinButton from '#lib/components/PinButton.svelte';
 	import type { PageProps } from './$types';
@@ -60,13 +82,86 @@
 
 	const editHref = (id: string) => `${resolve('/(app)/notes/[id]/edit', { id })}?mode=edit`;
 	// Keep the rest of the query; only the layout changes.
-	const layoutHref = (v: 'board' | 'table') => {
+	const layoutHref = (v: ViewKind) => {
 		const rest = page.url.search
 			.replace(/^\?/, '')
 			.split('&')
 			.filter((p) => p && !p.startsWith('view='));
 		return `?${[...rest, `view=${v}`].join('&')}`;
 	};
+	const LAYOUTS: { key: ViewKind; label: string; icon: typeof Kanban }[] = [
+		{ key: 'board', label: 'Board', icon: Kanban },
+		{ key: 'table', label: 'Table', icon: Table2 },
+		{ key: 'calendar', label: 'Calendar', icon: CalendarDays },
+		{ key: 'hill', label: 'Hill', icon: Mountain }
+	];
+
+	// ---- Calendar: which month (or agenda start) and mode live in the URL.
+	// Today comes from the browser's own clock once it runs; the server's
+	// guess only stands until then.
+	let today = $state(localToday());
+	const setToday = () => {
+		today = localToday();
+	};
+	const calMode = $derived<CalMode>(
+		page.url.searchParams.get('cal') === 'agenda' ? 'agenda' : 'month'
+	);
+	const calDate = $derived.by(() => {
+		const d = page.url.searchParams.get('date');
+		return isDayKey(d) ? d : today;
+	});
+	function calGo(patch: Record<string, string | null>) {
+		const u = new URL(page.url.href);
+		for (const [k, v] of Object.entries(patch)) {
+			if (v === null) u.searchParams.delete(k);
+			else u.searchParams.set(k, v);
+		}
+		goto(u, { reset: false });
+	}
+	// One colour per column, so the calendar shows status at a glance.
+	const PALETTE = ['#2563eb', '#d97706', '#16a34a', '#9333ea', '#dc2626', '#0891b2', '#64748b'];
+	const colorOf = (c: Card) => {
+		const i = columns.findIndex((col) => col.toLowerCase() === columnOf(c).toLowerCase());
+		return PALETTE[(i < 0 ? columns.length : i) % PALETTE.length];
+	};
+	const dateField = $derived(data.config.date);
+	const calItems = $derived(
+		data.cards.flatMap((c): CalItem[] => {
+			const day = dayOf(field(c, dateField));
+			return day
+				? [{ id: c.publicId, title: c.title, day, color: colorOf(c), href: editHref(c.publicId) }]
+				: [];
+		})
+	);
+	const undated = $derived(data.cards.filter((c) => !dayOf(field(c, dateField))));
+	const moveDay = (it: CalItem, day: string) => {
+		const card = data.cards.find((c) => c.publicId === it.id);
+		if (card) setField(card, dateField, day);
+	};
+
+	// ---- Hill
+	const hillItems = $derived(
+		data.cards.map(
+			(c): HillItem => ({
+				id: c.publicId,
+				title: c.title,
+				hill: hillOf(field(c, 'hill')),
+				href: editHref(c.publicId)
+			})
+		)
+	);
+	const setHill = (it: HillItem, v: number) => {
+		const card = data.cards.find((c) => c.publicId === it.id);
+		if (card) setField(card, 'hill', String(v));
+	};
+
+	const subtitle = $derived(
+		data.layout === 'calendar'
+			? `by ${dateField}`
+			: data.layout === 'hill'
+				? 'on the hill'
+				: `grouped by ${group}`
+	);
 
 	function refresh() {
 		const t = setInterval(() => {
@@ -80,7 +175,7 @@
 	<title>{data.note.title}</title>
 </svelte:head>
 
-<div class="flex min-h-0 flex-col gap-4" {@attach refresh}>
+<div class="flex min-h-0 flex-col gap-4" {@attach refresh} {@attach setToday}>
 	<div class="flex flex-wrap items-center gap-3">
 		<a
 			href={resolve('/(app)/notes')}
@@ -93,26 +188,21 @@
 			<h1 class="truncate text-xl font-semibold">{data.note.title}</h1>
 			<p class="text-xs text-base-content/60">
 				{data.cards.length}
-				{data.cards.length === 1 ? 'note' : 'notes'} · grouped by {group}
+				{data.cards.length === 1 ? 'note' : 'notes'} · {subtitle}
 			</p>
 		</div>
 		<div role="tablist" aria-label="Layout" class="tabs tabs-box tabs-sm">
-			<a
-				role="tab"
-				href={layoutHref('board')}
-				class="tab gap-1.5 {data.layout === 'board' ? 'tab-active' : ''}"
-				aria-selected={data.layout === 'board'}
-			>
-				<Kanban class="h-3.5 w-3.5" /> Board
-			</a>
-			<a
-				role="tab"
-				href={layoutHref('table')}
-				class="tab gap-1.5 {data.layout === 'table' ? 'tab-active' : ''}"
-				aria-selected={data.layout === 'table'}
-			>
-				<Table2 class="h-3.5 w-3.5" /> Table
-			</a>
+			{#each LAYOUTS as l (l.key)}
+				<a
+					role="tab"
+					href={layoutHref(l.key)}
+					class="tab gap-1.5 {data.layout === l.key ? 'tab-active' : ''}"
+					aria-selected={data.layout === l.key}
+				>
+					<l.icon class="h-3.5 w-3.5" />
+					{l.label}
+				</a>
+			{/each}
 		</div>
 		<PinButton
 			id={data.note.publicId}
@@ -129,7 +219,77 @@
 		<div role="alert" class="alert alert-error">{error || form?.message}</div>
 	{/if}
 
-	{#if data.layout === 'board'}
+	{#if data.layout === 'calendar'}
+		<div class="flex flex-wrap items-center gap-2">
+			<div class="join">
+				<button
+					class="btn join-item btn-sm"
+					aria-label="Previous"
+					onclick={() => calGo({ date: stepKey(calMode, calDate, -1) })}
+				>
+					<ChevronLeft class="h-4 w-4" />
+				</button>
+				<button class="btn join-item btn-sm" onclick={() => calGo({ date: null })}>Today</button>
+				<button
+					class="btn join-item btn-sm"
+					aria-label="Next"
+					onclick={() => calGo({ date: stepKey(calMode, calDate, 1) })}
+				>
+					<ChevronRight class="h-4 w-4" />
+				</button>
+			</div>
+			<h2 class="text-base font-medium" aria-live="polite">
+				{calMode === 'month'
+					? monthLabel(calDate)
+					: `From ${formatDayLabel(calDate, { year: 'numeric' })}`}
+			</h2>
+			<div class="join ml-auto">
+				{#each [{ key: 'month', label: 'Month' }, { key: 'agenda', label: 'Agenda' }] as m (m.key)}
+					<button
+						class="btn join-item btn-sm {calMode === m.key ? 'btn-active' : ''}"
+						aria-pressed={calMode === m.key}
+						onclick={() => calGo({ cal: m.key === 'month' ? null : m.key })}>{m.label}</button
+					>
+				{/each}
+			</div>
+		</div>
+		{#if calMode === 'month'}
+			<MonthView
+				date={calDate}
+				items={calItems}
+				{today}
+				onmove={moveDay}
+				onopenday={(d) => calGo({ cal: 'agenda', date: d })}
+			/>
+		{:else}
+			<AgendaView from={calDate} items={calItems} {today} />
+		{/if}
+		{#if undated.length}
+			<details class="rounded-box border border-base-300 bg-base-100 px-3 py-2">
+				<summary class="cursor-pointer text-sm">
+					{undated.length}
+					{undated.length === 1 ? 'note has' : 'notes have'} no {dateField}
+				</summary>
+				<ul class="mt-2 flex flex-col gap-1">
+					{#each undated as c (c.publicId)}
+						<li class="flex items-center gap-2 text-sm">
+							<a href={editHref(c.publicId)} class="link-hover min-w-0 flex-1 truncate">{c.title}</a
+							>
+							<input
+								type="date"
+								class="input input-xs w-36"
+								aria-label="{dateField} of {c.title}"
+								onchange={(e) =>
+									e.currentTarget.value && setField(c, dateField, e.currentTarget.value)}
+							/>
+						</li>
+					{/each}
+				</ul>
+			</details>
+		{/if}
+	{:else if data.layout === 'hill'}
+		<HillChart items={hillItems} onset={setHill} />
+	{:else if data.layout === 'board'}
 		<div class="flex min-h-0 gap-3 overflow-x-auto pb-2">
 			{#each columns as col (col)}
 				{@const cards = cardsIn(col)}

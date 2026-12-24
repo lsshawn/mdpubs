@@ -25,10 +25,11 @@ import { note as noteTable } from '#lib/server/db/schema.js';
 import { database } from '#lib/server/api/db.js';
 import { NoteService } from '#lib/server/api/services/note.js';
 import { loadNoteBlocks } from '#lib/server/blocks.js';
-import { canReadPrivateNote } from '#lib/server/org.js';
+import { canEditNote, canReadPrivateNote } from '#lib/server/org.js';
 import { liveEnabled, liveJoin } from '#lib/server/live.js';
 import { parseCustomComponentsInHtml } from '#lib/helpers/custom-components-parser.js';
 import { config } from '#lib/config.js';
+import { hideInternal } from '#lib/helpers/internal.js';
 import type { PageServerLoad } from './$types';
 
 const noteService = new NoteService();
@@ -51,6 +52,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	}
 
 	const canEdit = row.userId === locals.user.id;
+	// Internal sections are for the author and the note's company only.
+	const insider = canEdit || (await canEditNote(row, locals.user.id));
 	const locked = await database.noteHasSignatures(row.id);
 
 	let html = '';
@@ -60,7 +63,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			html = parseCustomComponentsInHtml(
 				noteService.parseMarkdownContent(row.content || '', row.imageMap, {
 					blocks,
-					showMissing: canEdit
+					showMissing: canEdit,
+					internal: insider ? 'show' : 'hide'
 				}).html,
 				{ apiUrl: config.apiUrl }
 			);
@@ -75,7 +79,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		note: {
 			publicId: row.publicId,
 			title: row.title,
-			content: row.content ?? '',
+			content: (insider ? row.content : hideInternal(row.content)) ?? '',
 			fileExtension: row.fileExtension,
 			version: row.version,
 			isPrivate: row.isPrivate,

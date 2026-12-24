@@ -2,6 +2,8 @@
  * /api/notes/[id]/diff — unified diff between two versions (?from & ?to), as
  * text/plain. Native port of the old Hono `/notes/:id/diff`.
  */
+import { hideInternal } from '#lib/helpers/internal.js';
+import { seesInternal } from '#lib/server/org.js';
 import { text, type RequestEvent } from '@sveltejs/kit';
 import { optionalApiAuth, isAuthError } from '#lib/server/api/auth.js';
 import { resolveNoteId } from '#lib/server/api/http.js';
@@ -27,9 +29,17 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			return Response.json({ error: 'Invalid "from" or "to" version parameter' }, { status: 400 });
 		}
 
+		// Outsiders' diffs are taken between versions with internal sections removed.
+		const insider = isAdmin || (await seesInternal(event.params.id!, user?.id));
 		const diff = isAdmin
 			? await noteService.getNoteDiffAdmin(noteId, fromVersion, toVersion)
-			: await noteService.getNoteDiff(noteId, fromVersion, toVersion, user?.id);
+			: await noteService.getNoteDiff(
+					noteId,
+					fromVersion,
+					toVersion,
+					user?.id,
+					insider ? undefined : hideInternal
+				);
 
 		const manages = isAdmin || (await managesNote(event.params.id!, user?.id));
 		return text(manages ? diff : maskGuestText(diff));

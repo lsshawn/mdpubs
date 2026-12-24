@@ -1,7 +1,7 @@
 /**
  * A view note (src/lib/records.ts) as a board or a table of the notes it lists.
  *
- * `?view=board|table` overrides the note's own `mdpubs-view`, so a copied URL
+ * `?view=board|table|calendar|hill` overrides the note's own `mdpubs-view`, so a copied URL
  * opens the same layout. Only people who can edit the view note open it.
  */
 import { error, fail, redirect } from '@sveltejs/kit';
@@ -10,7 +10,7 @@ import { db } from '#lib/server/db/index.js';
 import { note as noteTable } from '#lib/server/db/schema.js';
 import { canEditNote } from '#lib/server/org.js';
 import { ViewError, addCard, viewCards } from '#lib/server/views.js';
-import { boardColumns, readView } from '#lib/records.js';
+import { VIEW_KINDS, boardColumns, readView, type ViewKind } from '#lib/records.js';
 import type { Actions, PageServerLoad } from './$types';
 
 async function viewNote(publicId: string, userId: string) {
@@ -34,7 +34,7 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 	return {
 		note: { publicId: row.publicId, title: row.title },
 		config: cfg,
-		layout: asked === 'table' || asked === 'board' ? asked : cfg.kind,
+		layout: VIEW_KINDS.includes(asked as ViewKind) ? (asked as ViewKind) : cfg.kind,
 		columns: boardColumns(
 			cfg,
 			cards.map((c) => c.props[cfg.group]?.[0] ?? '')

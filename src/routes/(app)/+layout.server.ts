@@ -1,9 +1,8 @@
 import { redirect } from '@sveltejs/kit';
 import { db } from '#lib/server/db/index.js';
 import { organization, orgMember } from '#lib/server/db/schema.js';
-import { and, eq, isNull, like } from 'drizzle-orm';
-import { note as noteTable } from '#lib/server/db/schema.js';
-import { pinnedNotes, readableWhere, recentlyEdited } from '#lib/server/activity.js';
+import { and, eq, isNull } from 'drizzle-orm';
+import { inboxCount, pinnedNotes, recentlyEdited, sidebarBoards } from '#lib/server/activity.js';
 import type { LayoutServerLoad } from './$types';
 
 /**
@@ -38,14 +37,7 @@ export const load: LayoutServerLoad = async (event) => {
 	const [pinned, recent, boards] = await Promise.all([
 		pinnedNotes(userId),
 		recentlyEdited(userId, 5),
-		readableWhere(userId).then((scope) =>
-			db
-				.select({ id: noteTable.publicId, title: noteTable.title, orgId: noteTable.orgId })
-				.from(noteTable)
-				.where(and(isNull(noteTable.deletedAt), like(noteTable.content, '%mdpubs-view:%'), scope))
-				.orderBy(noteTable.title)
-				.limit(30)
-		)
+		sidebarBoards(userId)
 	]);
 
 	return {
@@ -55,6 +47,8 @@ export const load: LayoutServerLoad = async (event) => {
 		pinned,
 		recent,
 		boards,
+		// Not awaited: the count streams in after the page, so it never slows a page down.
+		inboxCount: inboxCount(event.locals.user).catch(() => 0),
 		defaultOrgId: event.locals.user.defaultOrgId ?? null
 	};
 };

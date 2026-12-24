@@ -4,6 +4,7 @@
  * inside a markdown pub with its scripts sandboxed. HTML pubs only;
  * markdown 404s. Native port of the old Hono `/notes/:id/raw`.
  */
+import { hideInternal } from '#lib/helpers/internal.js';
 import { type RequestEvent } from '@sveltejs/kit';
 import { optionalApiAuth, isAuthError } from '#lib/server/api/auth.js';
 import { resolveNoteId } from '#lib/server/api/http.js';
@@ -34,7 +35,11 @@ export async function GET(event: RequestEvent): Promise<Response> {
 		}
 
 		// HTML pubs can list guests in a <!-- mdpubs-guests: … --> comment.
-		const body = maskGuestText(noteService.stripLeadingFrontmatter(note.content || ''));
+		// Internal sections (<!-- mdpubs-internal --> ... <!-- /mdpubs-internal -->)
+		// never reach this iframe, for anyone: an HTML pub has no "marked" view.
+		const body = maskGuestText(
+			hideInternal(noteService.stripLeadingFrontmatter(note.content || ''))
+		);
 		let html = noteService.rewriteHtmlAssetUrls(body, note.imageMap);
 
 		// Shown inside a markdown pub (<!-- mdpubs-embed: id -->): its scripts run,

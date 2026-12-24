@@ -28,6 +28,8 @@ import { cachedNote, noteCacheKey, storeNote } from '#lib/server/api/note-cache.
 import { managesNote } from '#lib/server/guests.js';
 import { loadNoteBlocks } from '#lib/server/blocks.js';
 import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
+import { hideInternal } from '#lib/helpers/internal.js';
+import { seesInternal } from '#lib/server/org.js';
 
 const noteService = new NoteService();
 
@@ -62,6 +64,13 @@ export async function GET(event: RequestEvent): Promise<Response> {
 		// pull-edit-push from nvim or Claude keeps the real addresses.
 		const manages = isAdmin || !!auth.orgScope || (await managesNote(event.params.id!, user?.id));
 		const json = (data: unknown) => Response.json(manages ? data : maskGuests(data));
+		// Internal sections (src/lib/helpers/internal.ts) reach the author and the
+		// note's company only. Everyone else gets the note without them, in the
+		// markdown as well as the html.
+		const insider = manages || (await seesInternal(event.params.id!, user?.id));
+		const internal = insider ? ('show' as const) : ('hide' as const);
+		const view = <T extends { content?: string | null }>(n: T): T =>
+			insider ? n : { ...n, content: hideInternal(n.content ?? null) };
 
 		const parseMarkdown =
 			url.searchParams.get('parse') === 'markdown' || url.searchParams.get('format') === 'markdown';
@@ -93,9 +102,11 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			if (isNaN(version))
 				return Response.json({ error: 'Invalid version parameter' }, { status: 400 });
 
-			const noteVersion = isAdmin
-				? await noteService.getNoteVersionAdmin(noteId, version)
-				: await noteService.getNoteVersion(noteId, version, user?.id);
+			const noteVersion = view(
+				isAdmin
+					? await noteService.getNoteVersionAdmin(noteId, version)
+					: await noteService.getNoteVersion(noteId, version, user?.id)
+			);
 
 			if (
 				(parseMarkdown || only === 'frontmatter') &&
@@ -113,7 +124,7 @@ export async function GET(event: RequestEvent): Promise<Response> {
 				const { frontmatter, markdownBody, html } = noteService.parseMarkdownContent(
 					noteVersion.content || '',
 					mainNote.imageMap,
-					{ blocks, showMissing: manages }
+					{ blocks, showMissing: manages, internal }
 				);
 				if (only === 'frontmatter') return json(frontmatter);
 				return json({ ...noteVersion, frontmatter, markdownBody, html });
@@ -122,8 +133,9 @@ export async function GET(event: RequestEvent): Promise<Response> {
 		}
 
 		// A public note as it is now: served from the edge cache when rendered before.
-		// Only the masked copy is cached: managers always read fresh.
-		const cacheKey = manages ? null : await noteCacheKey(event.params.id!, url);
+		// Only the outsiders' copy (guests masked, internal sections out) is cached:
+		// the author and the company always read fresh.
+		const cacheKey = insider ? null : await noteCacheKey(event.params.id!, url);
 		if (cacheKey) {
 			const hit = await cachedNote(cacheKey);
 			if (hit) return hit;
@@ -137,10 +149,11 @@ export async function GET(event: RequestEvent): Promise<Response> {
 		const grant = await readEmbedGrant(embedTokenOf(event.request, url), event.params.id);
 		// A company-limited key has already been held to its company's notes (see
 		// withinScope) and reads any of them, a colleague's private one included.
-		const note =
+		const note = view(
 			isAdmin || auth.orgScope
 				? await noteService.getNoteByIdAdmin(noteId)
-				: await signService.getNoteForSigning(noteId, grant?.o ?? user?.id);
+				: await signService.getNoteForSigning(noteId, grant?.o ?? user?.id)
+		);
 
 		if (
 			(parseMarkdown || only === 'frontmatter') &&
@@ -150,7 +163,7 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			const { frontmatter, markdownBody, html, toc } = noteService.parseMarkdownContent(
 				note.content || '',
 				note.imageMap,
-				{ blocks, showMissing: manages }
+				{ blocks, showMissing: manages, internal }
 			);
 			if (only === 'frontmatter') return respond(json(frontmatter));
 			return respond(json({ ...note, frontmatter, markdownBody, toc, html }));

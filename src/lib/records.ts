@@ -4,12 +4,16 @@
  *
  *   ---
  *   title: Sprint board
- *   mdpubs-view: board                  # board | table
+ *   mdpubs-view: board                  # board | table | calendar
  *   mdpubs-view-from: tag:sprint        # which notes: tag:<tag>, or <field>=<value>; several with commas
  *   mdpubs-view-group: status           # the board's columns come from this field
  *   mdpubs-view-columns: [Todo, Doing, Done]   # optional: fixed column order
  *   mdpubs-view-fields: [assignee, due] # shown on each card, and as table columns
+ *   mdpubs-view-date: due               # the calendar's date field (default due)
  *   ---
+ *
+ * Any view also opens as a calendar (by its date field) and a hill chart (by
+ * each card's `hill: 0-100`: under 50 still figuring it out, over 50 doing it).
  *
  * A card is any note the query finds; moving it rewrites one line of its
  * frontmatter (`status: Doing`), so the change syncs to the file like any edit.
@@ -21,12 +25,16 @@ export type Prop = { key: string; value: string };
 
 export type ViewFilter = { tag: string } | { key: string; value: string };
 
+export type ViewKind = 'board' | 'table' | 'calendar' | 'hill';
+export const VIEW_KINDS: ViewKind[] = ['board', 'table', 'calendar', 'hill'];
+
 export type ViewConfig = {
-	kind: 'board' | 'table';
+	kind: ViewKind;
 	from: ViewFilter[];
 	group: string;
 	columns: string[];
 	fields: string[];
+	date: string;
 };
 
 const unquote = (s: string) => s.trim().replace(/^(["'])(.*)\1$/, '$2');
@@ -112,8 +120,8 @@ export function readView(content: string): ViewConfig | null {
 	const all = readAllProps(content);
 	const one = (k: string) => all.find((p) => p.key === k)?.value ?? '';
 	const many = (k: string) => all.filter((p) => p.key === k).map((p) => p.value);
-	const kind = one('mdpubs-view').toLowerCase();
-	if (kind !== 'board' && kind !== 'table') return null;
+	const kind = one('mdpubs-view').toLowerCase() as ViewKind;
+	if (!VIEW_KINDS.includes(kind)) return null;
 	const from: ViewFilter[] = [];
 	for (const part of many('mdpubs-view-from').flatMap((v) => v.split(','))) {
 		const p = part.trim();
@@ -128,7 +136,8 @@ export function readView(content: string): ViewConfig | null {
 		from,
 		group: (one('mdpubs-view-group') || 'status').toLowerCase(),
 		columns: many('mdpubs-view-columns'),
-		fields: many('mdpubs-view-fields').map((f) => f.toLowerCase())
+		fields: many('mdpubs-view-fields').map((f) => f.toLowerCase()),
+		date: (one('mdpubs-view-date') || 'due').toLowerCase()
 	};
 }
 
@@ -145,6 +154,19 @@ export function boardColumns(cfg: ViewConfig, values: string[]): string[] {
 			out.push(v);
 		}
 	return out;
+}
+
+/** A card's date as a day key (YYYY-MM-DD), or null when it has none. */
+export function dayOf(value: string | undefined): string | null {
+	const m = value?.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+	return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}
+
+/** A card's place on the hill, 0 to 100, or null when it isn't on it. */
+export function hillOf(value: string | undefined): number | null {
+	if (value === undefined || value.trim() === '') return null;
+	const n = Number(value.replace('%', ''));
+	return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : null;
 }
 
 /** A starter board note. */

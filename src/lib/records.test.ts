@@ -56,7 +56,8 @@ mdpubs-view-fields: [Assignee]
 		from: [{ tag: 'sprint' }, { key: 'team', value: 'core' }],
 		group: 'status',
 		columns: ['Todo', 'Doing', 'Done'],
-		fields: ['assignee']
+		fields: ['assignee'],
+		date: 'due'
 	});
 	assert.equal(readView(NOTE), null);
 	assert.deepEqual(boardColumns(view!, ['doing', 'Blocked', '']), [

@@ -9,6 +9,7 @@
  */
 import { db } from '#lib/server/db/index.js';
 import {
+	note as noteTable,
 	noteGuest,
 	organization,
 	orgInvite,
@@ -107,6 +108,20 @@ export async function canEditNote(
 ): Promise<boolean> {
 	if (note.userId === userId) return true;
 	return !!note.orgId && (await getOrgRole(note.orgId, userId)) !== null;
+}
+
+/**
+ * Who sees a note's internal sections (src/lib/helpers/internal.ts): the same
+ * people who may edit it. Guests, signers and the public don't.
+ */
+export async function seesInternal(publicId: string, userId: string | null | undefined) {
+	if (!userId) return false;
+	const [n] = await db
+		.select({ userId: noteTable.userId, orgId: noteTable.orgId })
+		.from(noteTable)
+		.where(and(eq(noteTable.publicId, publicId), isNull(noteTable.deletedAt)))
+		.limit(1);
+	return !!n && (await canEditNote(n, userId));
 }
 
 export type ResolveOrgResult =

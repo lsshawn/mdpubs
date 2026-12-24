@@ -1,3 +1,4 @@
+import { hideInternal } from '#lib/helpers/internal.js';
 import { error } from '@sveltejs/kit';
 import { marked } from 'marked';
 import { db } from '#lib/server/db/index.js';
@@ -44,7 +45,8 @@ export const load: PageServerLoad = async ({ params }) => {
 		.offset(offset);
 
 	const notes = notesFromDb.map((n) => {
-		let content = n.content || '';
+		// A public list: internal sections never make the snippet.
+		let content = hideInternal(n.content || '');
 
 		if (content.startsWith('---')) {
 			const endOfFrontmatter = content.indexOf('---', 3);

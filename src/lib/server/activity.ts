@@ -14,11 +14,13 @@ import {
 	noteLink,
 	notePin,
 	noteProp,
+	noteSuggestion,
 	noteVersion,
 	orgMember,
 	user as userTable
 } from '#lib/server/db/schema.js';
 import { assignedTo } from '#lib/server/notify.js';
+import { isView } from '#lib/records.js';
 
 type Who = { id: string; email: string; username?: string | null };
 
@@ -135,6 +137,62 @@ export async function myTasks(
 			createdAt: c.createdAt.toISOString()
 		}));
 	return { cards, comments };
+}
+
+// ------------------------------------------------------------------ inbox
+
+export type InboxSuggestion = {
+	id: string;
+	noteId: string;
+	title: string;
+	reason: string;
+	oldText: string;
+	newText: string;
+	createdAt: string;
+};
+
+/** Open suggested updates (linked values) on notes this person wrote. */
+export async function mySuggestions(userId: string): Promise<InboxSuggestion[]> {
+	const rows = await db
+		.select({
+			id: noteSuggestion.id,
+			noteId: noteTable.publicId,
+			title: noteTable.title,
+			reason: noteSuggestion.reason,
+			oldText: noteSuggestion.oldText,
+			newText: noteSuggestion.newText,
+			createdAt: noteSuggestion.createdAt
+		})
+		.from(noteSuggestion)
+		.innerJoin(noteTable, eq(noteTable.id, noteSuggestion.noteId))
+		.where(
+			and(
+				eq(noteSuggestion.status, 'open'),
+				eq(noteTable.userId, userId),
+				isNull(noteTable.deletedAt)
+			)
+		)
+		.orderBy(desc(noteSuggestion.createdAt))
+		.limit(100);
+	return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
+}
+
+/**
+ * Everything waiting for this person, in one place: suggested updates on
+ * their notes, comment threads assigned to them, and open cards assigned to
+ * them. The sidebar shows the count; the Inbox page shows the items.
+ */
+export async function inbox(who: Who) {
+	const [{ cards, comments }, suggestions] = await Promise.all([
+		myTasks(who),
+		mySuggestions(who.id)
+	]);
+	return { suggestions, comments, cards };
+}
+
+export async function inboxCount(who: Who): Promise<number> {
+	const i = await inbox(who);
+	return i.suggestions.length + i.comments.length + i.cards.length;
 }
 
 // ------------------------------------------------------------------ changes
@@ -300,23 +358,54 @@ export async function backlinks(publicId: string, userId: string) {
 
 export type SideNote = { id: string; title: string; orgId: string | null; kind: 'board' | 'note' };
 
+/**
+ * The top of a note, enough for its frontmatter. The sidebar loads on every
+ * page, so it never pulls whole notes. A note is a board only when its
+ * frontmatter says so (isView); a page that merely shows `mdpubs-view:` in
+ * its text, like the boards update, is a note.
+ */
+const head = sql<string | null>`substr(${noteTable.content}, 1, 4000)`;
+const kindOf = (content: string | null) => (isView(content) ? 'board' : 'note') as SideNote['kind'];
+
+/** Boards and tables this person can read, by title. */
+export async function sidebarBoards(userId: string) {
+	const rows = await db
+		.select({
+			id: noteTable.publicId,
+			title: noteTable.title,
+			orgId: noteTable.orgId,
+			content: head
+		})
+		.from(noteTable)
+		.where(
+			and(
+				isNull(noteTable.deletedAt),
+				sql`${noteTable.content} like '%mdpubs-view:%'`,
+				await readableWhere(userId)
+			)
+		)
+		.orderBy(noteTable.title)
+		.limit(100);
+	return rows
+		.filter((r) => isView(r.content))
+		.slice(0, 30)
+		.map((r) => ({ id: r.id, title: r.title, orgId: r.orgId }));
+}
+
 export async function pinnedNotes(userId: string): Promise<SideNote[]> {
 	const rows = await db
 		.select({
 			id: noteTable.publicId,
 			title: noteTable.title,
 			orgId: noteTable.orgId,
-			content: noteTable.content
+			content: head
 		})
 		.from(notePin)
 		.innerJoin(noteTable, eq(noteTable.id, notePin.noteId))
 		.where(and(eq(notePin.userId, userId), isNull(noteTable.deletedAt)))
 		.orderBy(notePin.createdAt)
 		.limit(30);
-	return rows.map(({ content, ...r }) => ({
-		...r,
-		kind: /mdpubs-view\s*:/.test(content ?? '') ? 'board' : 'note'
-	}));
+	return rows.map(({ content, ...r }) => ({ ...r, kind: kindOf(content) }));
 }
 
 export async function setPinned(userId: string, publicId: string, pinned: boolean) {
@@ -344,7 +433,7 @@ export async function recentlyEdited(userId: string, limit = 5): Promise<SideNot
 			id: noteTable.publicId,
 			title: noteTable.title,
 			orgId: noteTable.orgId,
-			content: noteTable.content,
+			content: head,
 			at: sql<number>`max(${noteVersion.createdAt})`
 		})
 		.from(noteVersion)
@@ -357,6 +446,6 @@ export async function recentlyEdited(userId: string, limit = 5): Promise<SideNot
 		id: r.id,
 		title: r.title,
 		orgId: r.orgId,
-		kind: /mdpubs-view\s*:/.test(r.content ?? '') ? ('board' as const) : ('note' as const)
+		kind: kindOf(r.content)
 	}));
 }

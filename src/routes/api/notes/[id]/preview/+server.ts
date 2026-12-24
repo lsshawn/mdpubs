@@ -69,7 +69,8 @@ export async function POST(event: RequestEvent): Promise<Response> {
 		const { frontmatter, html, toc } = noteService.parseMarkdownContent(
 			validation.data.content,
 			existing.imageMap,
-			{ blocks, showMissing: true }
+			// Only the author previews: they see their internal sections marked.
+			{ blocks, showMissing: true, internal: 'show' }
 		);
 
 		return Response.json({
