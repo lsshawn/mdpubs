@@ -100,6 +100,15 @@ export async function canReopenSigning(
 /** True if the user may moderate a note's comments: the same people who may reopen its signing. */
 export const canManageNote = canReopenSigning;
 
+/** Who may edit a note: its author, or any member of its company (as updateNote allows). */
+export async function canEditNote(
+	note: { userId: string; orgId: string | null },
+	userId: string
+): Promise<boolean> {
+	if (note.userId === userId) return true;
+	return !!note.orgId && (await getOrgRole(note.orgId, userId)) !== null;
+}
+
 export type ResolveOrgResult =
 	| { ok: true; orgId: string | null } // orgId null = personal note (no org)
 	| { ok: false; error: string };

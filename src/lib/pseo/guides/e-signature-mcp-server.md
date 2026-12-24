@@ -36,13 +36,13 @@ faqs:
 
 ## The connection details
 
-| | |
-| --- | --- |
-| URL | `https://mdpubs.com/mcp` |
-| Transport | Streamable HTTP, stateless, JSON replies |
-| Auth | OAuth 2.1 with dynamic client registration |
-| Works with | Claude.ai, Claude Desktop, ChatGPT, and other clients that support remote MCP servers with OAuth |
-| For Claude Code and Codex | `curl -fsSL https://mdpubs.com/install \| sh` installs a CLI and a skill instead |
+|                           |                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------ |
+| URL                       | `https://mdpubs.com/mcp`                                                                         |
+| Transport                 | Streamable HTTP, stateless, JSON replies                                                         |
+| Auth                      | OAuth 2.1 with dynamic client registration                                                       |
+| Works with                | Claude.ai, Claude Desktop, ChatGPT, and other clients that support remote MCP servers with OAuth |
+| For Claude Code and Codex | `curl -fsSL https://mdpubs.com/install \| sh` installs a CLI and a skill instead                 |
 
 When a client connects without a token, the server answers 401 and points it at the OAuth
 metadata. The client registers itself, opens an MdPubs login page in your browser, and you click

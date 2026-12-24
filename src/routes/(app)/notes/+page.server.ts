@@ -1,8 +1,14 @@
+import { isSheet } from '#lib/sheet/markdown.js';
+import { sheetTemplate } from '#lib/sheet/template.js';
+import { isForm } from '#lib/form/schema.js';
+import { formTemplate } from '#lib/form/template.js';
+import { boardTemplate, isView } from '#lib/records.js';
 import { db } from '#lib/server/db/index.js';
 import * as table from '#lib/server/db/schema.js';
 import { fail, redirect } from '@sveltejs/kit';
 import { config } from '#lib/config.js';
-import { and, eq, or, like, sql, isNull, desc, inArray } from 'drizzle-orm';
+import { config as apiConfig } from '#lib/server/api/config.js';
+import { and, asc, eq, or, like, sql, isNull, isNotNull, desc, inArray } from 'drizzle-orm';
 import { canManageOrg, canReopenSigning, getOrgRole } from '#lib/server/org.js';
 import { deleteFolder } from '#lib/server/storage.js';
 import { sharedWithUser } from '#lib/server/guests.js';
@@ -16,6 +22,51 @@ import type { Actions, PageServerLoad } from './$types';
 import { env } from 'cloudflare:workers';
 
 const PAGE_SIZE = 20;
+
+/** `?sort=` values. Updated-first is the default and the only one omitted from the URL. */
+const SORTS = {
+	updated: [desc(table.note.updatedAt), desc(table.note.id)],
+	created: [desc(table.note.createdAt), desc(table.note.id)],
+	title: [asc(sql`lower(${table.note.title})`), desc(table.note.id)]
+} as const;
+type NoteSort = keyof typeof SORTS;
+
+type SigningFilter = 'waiting' | 'signed';
+
+/**
+ * Notes that ask for signatures (`mdpubs-sign: true`, in frontmatter or an HTML
+ * comment) and are still waiting, or are fully signed.
+ *
+ * The signer list is snapshotted into signature_requests at the first
+ * signature, so "fully signed" compares that list's length with the
+ * signatures on file. A signable note nobody has signed yet has no request, and
+ * counts as waiting. The LIKE is a coarse pre-filter; the row badge reads the
+ * frontmatter properly.
+ */
+function signingClause(filter: SigningFilter) {
+	const signable = sql`lower(${table.note.content}) like '%mdpubs-sign:%true%'`;
+	const signedCount = sql`(select count(*) from signatures s where s.note_id = ${table.note.id})`;
+	const complete = sql`exists (select 1 from signature_requests r where r.note_id = ${table.note.id} and json_array_length(r.signers) > 0 and ${signedCount} >= json_array_length(r.signers))`;
+	return filter === 'signed'
+		? sql`(${signable} and ${complete})`
+		: sql`(${signable} and not ${complete})`;
+}
+
+/** Signer slots a note declares, or 0 when signing is off. */
+function signersNeeded(
+	signService: {
+		parseConfig(n: { content: string | null; fileExtension: string | null }): {
+			enabled: boolean;
+			signers: unknown[];
+		};
+	},
+	fileExtension: string | null,
+	content: string | null
+) {
+	if (!content || !/mdpubs-sign/i.test(content)) return 0;
+	const cfg = signService.parseConfig({ content, fileExtension });
+	return cfg.enabled ? cfg.signers.length : 0;
+}
 
 /** Longest query we'll run through the body scan; anything more is a paste, not a search. */
 const MAX_QUERY_LENGTH = 100;
@@ -143,7 +194,25 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		return redirect(302, '/login');
 	}
 
-	const page = Number(url.searchParams.get('page') ?? '1');
+	// `?page=abc` or `?page=-2` used to reach SQL as a NaN or negative offset.
+	const rawPage = Number.parseInt(url.searchParams.get('page') ?? '1', 10);
+	const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+
+	// Sorting and the visibility filter live in the URL like everything else on
+	// this page, so a copied link reopens the same view.
+	const sortParam = url.searchParams.get('sort');
+	const sort: NoteSort = sortParam && sortParam in SORTS ? (sortParam as NoteSort) : 'updated';
+	const visParam = url.searchParams.get('vis');
+	const visibility: 'all' | 'public' | 'private' =
+		visParam === 'public' || visParam === 'private' ? visParam : 'all';
+	/** `?view=trash`: this user's soft-deleted notes in the workspace, to restore or purge. */
+	const trash = url.searchParams.get('view') === 'trash';
+	/** `?tag=`: notes carrying that tag (the `tags` JSON array, filled from frontmatter). */
+	const tag = (url.searchParams.get('tag') ?? '').trim().slice(0, 60) || null;
+	/** `?signing=`: notes waiting on signatures, or fully signed. */
+	const signingParam = url.searchParams.get('signing');
+	const signing: SigningFilter | null =
+		signingParam === 'waiting' || signingParam === 'signed' ? signingParam : null;
 
 	/**
 	 * Search (`?q=`). Filtering happens in SQL rather than in the component
@@ -183,7 +252,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			.where(
 				and(
 					eq(table.orgMember.userId, locals.user.id),
-					eq(table.organization.slug, orgSlug.toLowerCase())
+					eq(table.organization.slug, orgSlug.toLowerCase()),
+					isNull(table.organization.deletedAt)
 				)
 			)
 			.limit(1);
@@ -192,12 +262,35 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	// Org owners/admins may reopen signing on a colleague's note (canReopenSigning).
 	const managesActiveOrg = activeOrg ? await canManageOrg(activeOrg.id, locals.user.id) : false;
 
-	const whereClauses = [isNull(table.note.deletedAt)];
+	const scope = [];
 	if (activeOrg) {
-		whereClauses.push(eq(table.note.orgId, activeOrg.id));
+		scope.push(eq(table.note.orgId, activeOrg.id));
 	} else {
 		// Personal: this user's notes that aren't filed under any company.
-		whereClauses.push(eq(table.note.userId, locals.user.id), isNull(table.note.orgId));
+		scope.push(eq(table.note.userId, locals.user.id), isNull(table.note.orgId));
+	}
+
+	// Only the author can delete a note, so only the author's notes are in the
+	// trash, even in a company workspace.
+	const whereClauses = trash
+		? [...scope, isNotNull(table.note.deletedAt), eq(table.note.userId, locals.user.id)]
+		: [...scope, isNull(table.note.deletedAt)];
+
+	if (tag) {
+		whereClauses.push(
+			sql`exists (select 1 from json_each(${table.note.tags}) where json_each.value = ${tag})`
+		);
+	}
+
+	if (signing) whereClauses.push(signingClause(signing));
+
+	if (visibility !== 'all') {
+		// Older rows can hold NULL here, which reads as public everywhere else.
+		whereClauses.push(
+			visibility === 'private'
+				? eq(table.note.isPrivate, true)
+				: or(isNull(table.note.isPrivate), eq(table.note.isPrivate, false))!
+		);
 	}
 
 	if (query) {
@@ -219,14 +312,38 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		.where(and(...whereClauses))
 		.limit(PAGE_SIZE)
 		.offset((page - 1) * PAGE_SIZE)
-		.orderBy(desc(table.note.updatedAt));
+		// The trash reads newest-deleted first: that's the one you're looking for.
+		.orderBy(...(trash ? [desc(table.note.deletedAt), desc(table.note.id)] : SORTS[sort]));
 
 	const countQuery = db
 		.select({ count: sql<number>`count(*)` })
 		.from(table.note)
 		.where(and(...whereClauses));
 
-	const [notes, totalNotesResult] = await Promise.all([notesQuery, countQuery]);
+	/**
+	 * Tags used in this workspace, most used first, for the filter menu. Live
+	 * notes only, so a tag that lives only in the trash doesn't offer an empty list.
+	 */
+	const tagsQuery = db.all<{ tag: string; n: number }>(sql`
+		select json_each.value as tag, count(*) as n
+		from ${table.note}, json_each(${table.note.tags})
+		where ${and(...scope, isNull(table.note.deletedAt))}
+		  and json_each.type = 'text'
+		group by json_each.value
+		order by n desc, tag
+		limit 40`);
+
+	const trashCountQuery = db
+		.select({ count: sql<number>`count(*)` })
+		.from(table.note)
+		.where(and(...scope, isNotNull(table.note.deletedAt), eq(table.note.userId, locals.user.id)));
+
+	const [notes, totalNotesResult, tagRows, [{ count: trashCount }]] = await Promise.all([
+		notesQuery,
+		countQuery,
+		tagsQuery,
+		trashCountQuery
+	]);
 
 	/**
 	 * Which of these notes have signatures, and who signed each slot.
@@ -264,14 +381,46 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		}
 	}
 
+	/**
+	 * Who saved each note last, from the newest version row. Only for company
+	 * views: in Personal every note is your own, so it would say "you" on every row.
+	 */
+	const lastEditorByNoteId = new Map<number, string>();
+	if (activeOrg && noteIds.length > 0) {
+		const rows = await db
+			.select({
+				noteId: table.noteVersion.noteId,
+				userId: table.noteVersion.userId,
+				name: table.user.name,
+				username: table.user.username,
+				email: table.user.email
+			})
+			.from(table.noteVersion)
+			.innerJoin(table.user, eq(table.noteVersion.userId, table.user.id))
+			.where(
+				and(
+					inArray(table.noteVersion.noteId, noteIds),
+					sql`${table.noteVersion.id} = (select max(v.id) from note_versions v where v.note_id = ${table.noteVersion.noteId})`
+				)
+			);
+		for (const r of rows) {
+			lastEditorByNoteId.set(
+				r.noteId,
+				r.userId === locals.user.id ? 'You' : r.name || r.username || r.email.split('@')[0]
+			);
+		}
+	}
+
 	const totalNotes = totalNotesResult[0].count;
 	const totalPages = Math.ceil(totalNotes / PAGE_SIZE);
 
-	// Pages other people shared with this user as a guest: personal view only.
-	const shared = !activeOrg && !query && page === 1 ? await sharedWithUser(locals.user.email) : [];
-	// Open threads that tag this user: they need an answer.
-	const needs =
-		!activeOrg && !query && page === 1 ? await assignedTo(locals.user.email, locals.user.id) : [];
+	// Pages other people shared with this user as a guest, and open threads that
+	// tag them: the plain personal list only, not a filtered or trash view.
+	const plainList = !activeOrg && !query && !tag && !signing && !trash && page === 1;
+	const shared = plainList ? await sharedWithUser(locals.user.email) : [];
+	const needs = plainList ? await assignedTo(locals.user.email, locals.user.id) : [];
+
+	const { signService } = await import('#lib/server/api/services/sign.js');
 
 	return {
 		shared,
@@ -309,16 +458,77 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				snippetSource: snippet?.source ?? null,
 				// Empty for the overwhelming majority of notes; a non-empty list is
 				// what makes the row's Signatures menu appear.
-				signatures: signaturesByNoteId.get(note.id) ?? []
+				signatures: signaturesByNoteId.get(note.id) ?? [],
+				// How many signers the note asks for, from its frontmatter. 0 when it
+				// isn't signable. Drives the row's "1 of 3 signed" badge.
+				signersNeeded: signersNeeded(signService, note.fileExtension, content),
+				isSheet: isSheet(content),
+				isForm: isForm(content),
+				isView: isView(content),
+				lastEditor: lastEditorByNoteId.get(note.id) ?? null
 			};
 		}),
 		query,
+		sort,
+		visibility,
+		trash,
+		trashCount,
+		tag,
+		signing,
+		tags: tagRows.map((r) => ({ tag: r.tag, count: Number(r.n) })),
+		pageSize: PAGE_SIZE,
 		currentPage: page,
 		totalPages,
 		totalNotes,
 		activeOrg
 	};
 };
+
+/**
+ * Permanently delete notes the caller owns: R2 images first, then the rows.
+ *
+ * Batched: set-based statements, so the cost is a handful of round trips
+ * whatever the count. Storage is best-effort, exactly as hardDeleteNote treats
+ * it: a storage failure must not leave the rows half-deleted, so log and go on.
+ */
+async function purgeNotes(userId: string, ids: number[]) {
+	if (ids.length === 0) return;
+	const bucket = env.BUCKET;
+	if (bucket) {
+		await Promise.all(
+			ids.map((id) =>
+				deleteFolder(bucket, `users/${userId}/notes/${id}/`).catch((error) => {
+					console.error(`[purgeNotes] Failed to purge R2 objects for note ${id}:`, error);
+				})
+			)
+		);
+	}
+	// Children first, note rows last: libSQL doesn't enforce the cascade over
+	// the remote protocol (see db.hardDeleteNote).
+	await db.delete(table.signatureEvent).where(inArray(table.signatureEvent.noteId, ids));
+	await db.delete(table.signature).where(inArray(table.signature.noteId, ids));
+	await db.delete(table.signatureRequest).where(inArray(table.signatureRequest.noteId, ids));
+	await db.delete(table.noteVersion).where(inArray(table.noteVersion.noteId, ids));
+	await db.delete(table.note).where(inArray(table.note.id, ids));
+}
+
+/** The caller's workspace from `?org=`, membership checked; null = Personal. */
+async function workspaceScope(userId: string, orgSlug: string | null) {
+	if (!orgSlug) return [eq(table.note.userId, userId), isNull(table.note.orgId)];
+	const [row] = await db
+		.select({ id: table.organization.id })
+		.from(table.orgMember)
+		.innerJoin(table.organization, eq(table.orgMember.orgId, table.organization.id))
+		.where(
+			and(
+				eq(table.orgMember.userId, userId),
+				eq(table.organization.slug, orgSlug.toLowerCase()),
+				isNull(table.organization.deletedAt)
+			)
+		)
+		.limit(1);
+	return row ? [eq(table.note.orgId, row.id)] : null;
+}
 
 export const actions: Actions = {
 	/**
@@ -330,7 +540,7 @@ export const actions: Actions = {
 	 * `title:` frontmatter key because that is what the store reads the title back
 	 * from on every update.
 	 */
-	create: async ({ locals, url }) => {
+	create: async ({ locals, url, request }) => {
 		if (!locals.user) {
 			return fail(401, { message: 'Unauthorized' });
 		}
@@ -352,21 +562,33 @@ export const actions: Actions = {
 				.where(
 					and(
 						eq(table.orgMember.userId, locals.user.id),
-						eq(table.organization.slug, orgSlug.toLowerCase())
+						eq(table.organization.slug, orgSlug.toLowerCase()),
+						isNull(table.organization.deletedAt)
 					)
 				)
 				.limit(1);
 			org = row ?? null;
 		}
 
-		const frontmatter = [
-			'---',
-			'title: Untitled',
-			...(org ? [`mdpubs-company: ${org.slug}`] : []),
-			'---',
-			'',
-			''
-		].join('\n');
+		// `kind=sheet` starts a spreadsheet note (src/lib/sheet), `kind=form` a form (src/lib/form).
+		const kind = (await request.formData().catch(() => null))?.get('kind');
+		const sheet = kind === 'sheet';
+		const isFormKind = kind === 'form';
+		const board = kind === 'board';
+		const frontmatter = sheet
+			? sheetTemplate({ company: org?.slug })
+			: board
+				? boardTemplate({ company: org?.slug, tag: 'task' })
+				: isFormKind
+					? formTemplate({ company: org?.slug })
+					: [
+							'---',
+							'title: Untitled',
+							...(org ? [`mdpubs-company: ${org.slug}`] : []),
+							'---',
+							'',
+							''
+						].join('\n');
 
 		let created;
 		try {
@@ -375,7 +597,18 @@ export const actions: Actions = {
 				bucket,
 				locals.user.id,
 				locals.user.plan || 'free',
-				{ title: 'Untitled', content: frontmatter, file_extension: 'md', tags: [] },
+				{
+					title: sheet
+						? 'Monthly data collection'
+						: board
+							? 'Team board'
+							: isFormKind
+								? 'Monthly supplier data request'
+								: 'Untitled',
+					content: frontmatter,
+					file_extension: 'md',
+					tags: []
+				},
 				locals.user.defaultOrgId
 			);
 		} catch (e) {
@@ -385,7 +618,10 @@ export const actions: Actions = {
 
 		// Outside the try: SvelteKit signals redirects by throwing, so redirecting
 		// inside it would be caught as a creation failure.
-		return redirect(303, `/notes/${created.publicId}/edit`);
+		return redirect(
+			303,
+			`/notes/${created.publicId}/${sheet ? 'sheet' : board ? 'board' : isFormKind ? 'edit?mode=edit' : 'edit'}`
+		);
 	},
 
 	/**
@@ -454,6 +690,69 @@ export const actions: Actions = {
 			.where(eq(table.note.id, target.id));
 
 		return { success: true, moved: true };
+	},
+
+	/**
+	 * Bring notes back from the trash. Author-only, like delete. On the free plan
+	 * a restore counts against the note limit, as creating a note would; restore
+	 * what fits and say how many didn't.
+	 */
+	restore: async ({ request, locals }) => {
+		if (!locals.user) return fail(401, { message: 'Unauthorized' });
+		const formData = await request.formData();
+		const publicIds = formData
+			.getAll('ids')
+			.filter((v): v is string => typeof v === 'string' && v !== '');
+		if (publicIds.length === 0) return fail(400, { message: 'No notes selected' });
+
+		const targets = await db
+			.select({ id: table.note.id })
+			.from(table.note)
+			.where(
+				and(
+					inArray(table.note.publicId, publicIds),
+					eq(table.note.userId, locals.user.id),
+					isNotNull(table.note.deletedAt)
+				)
+			)
+			.orderBy(desc(table.note.deletedAt));
+
+		let ids = targets.map((t) => t.id);
+		let overLimit = 0;
+		if ((locals.user.plan || 'free') === 'free') {
+			const [{ count }] = await db
+				.select({ count: sql<number>`count(*)` })
+				.from(table.note)
+				.where(and(eq(table.note.userId, locals.user.id), isNull(table.note.deletedAt)));
+			const room = Math.max(0, apiConfig.limits.freeNotes - count);
+			overLimit = Math.max(0, ids.length - room);
+			ids = ids.slice(0, room);
+		}
+		if (ids.length === 0) {
+			return fail(400, {
+				message: overLimit
+					? `The free plan holds ${apiConfig.limits.freeNotes} notes. Delete one or upgrade to restore this.`
+					: 'Nothing to restore.'
+			});
+		}
+
+		await db.update(table.note).set({ deletedAt: null }).where(inArray(table.note.id, ids));
+		return { success: true, restored: ids.length, overLimit };
+	},
+
+	/** Permanently delete everything in this workspace's trash that the caller wrote. */
+	emptyTrash: async ({ locals, url }) => {
+		if (!locals.user) return fail(401, { message: 'Unauthorized' });
+		const scope = await workspaceScope(locals.user.id, url.searchParams.get('org'));
+		if (!scope) return fail(403, { message: 'You are not a member of that company.' });
+
+		const targets = await db
+			.select({ id: table.note.id })
+			.from(table.note)
+			.where(and(...scope, eq(table.note.userId, locals.user.id), isNotNull(table.note.deletedAt)));
+		const ids = targets.map((t) => t.id);
+		await purgeNotes(locals.user.id, ids);
+		return { success: true, purged: ids.length };
 	},
 
 	/**
@@ -568,27 +867,7 @@ export const actions: Actions = {
 			return { success: true, deleted: ids.length, failed: skipped, hard };
 		}
 
-		// Purge R2 assets first, concurrently — each note's images live under its
-		// own prefix. Best-effort, exactly as hardDeleteNote treats it: a storage
-		// failure must not leave the rows half-deleted, so log and continue.
-		const bucket = env.BUCKET;
-		if (bucket) {
-			await Promise.all(
-				ids.map((id) =>
-					deleteFolder(bucket, `users/${locals.user!.id}/notes/${id}/`).catch((error) => {
-						console.error(`[bulkDelete] Failed to purge R2 objects for note ${id}:`, error);
-					})
-				)
-			);
-		}
-
-		// Children first, note rows last — libSQL doesn't enforce the cascade over
-		// the remote protocol (see db.hardDeleteNote).
-		await db.delete(table.signatureEvent).where(inArray(table.signatureEvent.noteId, ids));
-		await db.delete(table.signature).where(inArray(table.signature.noteId, ids));
-		await db.delete(table.signatureRequest).where(inArray(table.signatureRequest.noteId, ids));
-		await db.delete(table.noteVersion).where(inArray(table.noteVersion.noteId, ids));
-		await db.delete(table.note).where(inArray(table.note.id, ids));
+		await purgeNotes(locals.user.id, ids);
 
 		return { success: true, deleted: ids.length, failed: skipped, hard };
 	},

@@ -16,6 +16,8 @@
  * NoteService.updateNote), so a save would 409. The editor renders read-only
  * up front rather than letting someone type into a doc that will reject them.
  */
+import { backlinks } from '#lib/server/activity.js';
+import { openSuggestions } from '#lib/server/linked-sync.js';
 import { error, redirect } from '@sveltejs/kit';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
@@ -83,6 +85,16 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		html,
 		canEdit,
 		locked,
+		linkedFrom: await backlinks(row.publicId, locals.user.id),
+		suggestions: canEdit
+			? (await openSuggestions([row.id])).map((x) => ({
+					id: x.id,
+					reason: x.reason,
+					oldText: x.oldText,
+					newText: x.newText,
+					via: x.via
+				}))
+			: [],
 		// Readers of the published note see "<you> is editing" while this is open.
 		live:
 			canEdit && liveEnabled(row.content)

@@ -36,7 +36,13 @@
 	import OwnerMenu from '#lib/components/OwnerMenu.svelte';
 	import Letterhead from '#lib/components/Letterhead.svelte';
 	import MediumHeader from '#lib/components/MediumHeader.svelte';
-	import { letterheadFrom, mediumHeaderFrom, readingMinutes } from '#lib/helpers/doc-header.js';
+	import {
+		letterheadFrom,
+		mediumHeaderFrom,
+		printPageCss,
+		printPageFrom,
+		readingMinutes
+	} from '#lib/helpers/doc-header.js';
 	import { watchEmbedHeights } from '#lib/helpers/embed-frames.js';
 	import LiveMarks, { pointerTop } from '#lib/live/LiveMarks.svelte';
 
@@ -138,6 +144,10 @@
 	// The top of the page from the frontmatter: a letterhead and the header style.
 	const letterhead = $derived(letterheadFrom(note?.frontmatter));
 	const mediumHeader = $derived(mediumHeaderFrom(note?.frontmatter));
+	// Running header, footer and page numbers on paper (mdpubs-print).
+	const printPageStyle = $derived(
+		`<style data-print-page>${printPageCss(printPageFrom(note?.frontmatter))}</style>`
+	);
 	let versions = $derived(data.versions);
 	let showDiffs = $derived(!!versions);
 	let hasFootnotes = $derived(!!note?.html?.includes('data-footnotes'));
@@ -682,6 +692,8 @@
 
 <svelte:head>
 	<title>{data.meta.title} | MdPubs</title>
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -- built by printPageCss, every string escaped -->
+	{@html printPageStyle}
 	<meta name="description" content={data.meta.description} />
 
 	<!-- Search engine indexing control -->
@@ -1326,16 +1338,8 @@
 	--------------------------------------------------------------------------- */
 	@media print {
 		/* Tight but professional page margin around every printed page. */
-		/* Margins a printer can hold, and page numbers (Chrome and Edge; iPhone
-		   Safari and Firefox ignore margin boxes). */
-		@page {
-			margin: 16mm 16mm 18mm;
-			@bottom-right {
-				content: counter(page) ' of ' counter(pages);
-				font: 8pt sans-serif;
-				color: #777;
-			}
-		}
+		/* The page margin, page numbers and the running header and footer are
+		   set per note in the head (printPageCss, mdpubs-print). */
 
 		/* 16px is a screen size. Everything in .prose is in rem or em, so this
 		   scales the whole document down to paper type. */

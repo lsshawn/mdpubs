@@ -31,6 +31,14 @@ The owner can change it. Click **Assign** under the thread and pick who it needs
 
 Your notes page has a **Needs you** box with every open thread that's yours. Resolve the thread and it goes.
 
+## Who gets an email
+
+You get an email for every thread on your own documents. Everyone else only hears about a thread they've written in or been tagged in.
+
+That goes for your teammates too. Filing a document under your company doesn't email the whole company each time someone comments, because that gets old by the second day. If a teammate needs to see a thread, tag them.
+
+Guests on the daily summary also see new threads on documents shared with them, once a day.
+
 ## One summary a day
 
 If a stream of emails is too much, open your email settings and pick the daily summary. At 10:00 UTC you get one email with what was edited, what's new, and what needs you. If there's nothing, you get nothing.

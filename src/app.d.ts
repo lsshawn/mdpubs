@@ -6,6 +6,9 @@ declare global {
 		interface Env {
 			// Cloudflare Email Sending binding.
 			EMAIL: import('@cloudflare/workers-types').SendEmail;
+			// Workers AI: turns an uploaded spreadsheet into a form's grid (src/lib/server/form-import.ts).
+			// Absent in e2e (local bindings), where only the rule-based match runs.
+			AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
 			// R2 bucket for note images/assets.
 			BUCKET: import('@cloudflare/workers-types').R2Bucket;
 			// Cloudflare Images binding (resize/format transforms).

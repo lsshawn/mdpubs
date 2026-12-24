@@ -103,3 +103,39 @@ test('initials and reading time', () => {
 		5
 	);
 });
+
+test('print page: header, footer, page numbers and a cover', async () => {
+	const { printPageFrom, printPageCss } = await import('./doc-header.ts');
+	assert.deepEqual(printPageFrom(null), {
+		header: null,
+		headerRight: null,
+		footer: null,
+		pageNumbers: '{page} of {pages}',
+		cover: false,
+		coverBackground: null
+	});
+	const p = printPageFrom({
+		'mdpubs-print': {
+			header: 'Acme ESG',
+			footer: 'Confidential',
+			'page-numbers': 'Page {page} of {pages}',
+			cover: true,
+			'cover-background': '#23452F'
+		}
+	});
+	const css = printPageCss(p);
+	assert.match(css, /@top-left\{content:"Acme ESG"/);
+	assert.match(css, /@bottom-left\{content:"Confidential"/);
+	assert.match(css, /@bottom-right\{content:"Page " counter\(page\) " of " counter\(pages\)/);
+	assert.match(css, /@page:first\{background:#23452F;@top-left\{content:none\}/);
+	assert.equal(printPageFrom({ 'mdpubs-print': { 'page-numbers': false } }).pageNumbers, null);
+});
+
+test('print page text cannot break out of the style', async () => {
+	const { printPageFrom, printPageCss } = await import('./doc-header.ts');
+	const css = printPageCss(
+		printPageFrom({ 'mdpubs-print': { header: 'a"}</style><script>x</script>\\', 'page-numbers': false } })
+	);
+	assert.doesNotMatch(css, /<|>|"\}/);
+	assert.equal(css.split('"').length, 3);
+});

@@ -1,16 +1,23 @@
 <script lang="ts">
 	import 'katex/dist/katex.min.css';
 	import { resolve } from '$app/paths';
-	import { beforeNavigate, replaceState } from '$app/navigation';
+	import { beforeNavigate, invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { NOTE_PROSE } from '#lib/helpers/note-prose.js';
 	import { formatDateTime } from '#lib/helpers/index.js';
+	import { isSheet } from '#lib/sheet/markdown.js';
+	import { isView } from '#lib/records.js';
+	import PinButton from '#lib/components/PinButton.svelte';
+	import { isForm } from '#lib/form/schema.js';
 	import { onMount } from 'svelte';
 	import { watchEmbedHeights } from '#lib/helpers/embed-frames.js';
 	import { LiveRoom } from '#lib/live/room.svelte.js';
 	import LivePresence from '#lib/live/LivePresence.svelte';
 
 	let { data } = $props();
+	let pinnedHere = $derived(
+		((page.data.pinned ?? []) as { id: string }[]).some((p) => p.id === data.note.publicId)
+	);
 
 	// Readers of the published note see you editing; you see who is reading.
 	let live = $state<LiveRoom | null>(null);
@@ -103,6 +110,32 @@
 	let saveInFlight = false;
 	let saveQueued = false;
 
+	/** Suggestions read as prose: a link shows as its text. */
+	const prose = (md: string) =>
+		md.replace(/\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))+(?:\s+"[^"]*")?\)/g, '$1');
+	let settling = $state<string | null>(null);
+	let suggestionError = $state<string | null>(null);
+	async function settle(id: string, action: 'accept' | 'dismiss') {
+		if (action === 'accept' && dirty) {
+			suggestionError = 'Save your changes first, then accept.';
+			return;
+		}
+		settling = id;
+		suggestionError = null;
+		const res = await fetch(`/notes/${data.note.publicId}/suggestions`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ suggestion: id, action })
+		});
+		if (!res.ok) suggestionError = (await res.json().catch(() => null))?.message ?? 'That failed.';
+		await invalidateAll();
+		if (res.ok && action === 'accept') {
+			content = data.note.content;
+			savedContent = data.note.content;
+		}
+		settling = null;
+	}
+
 	async function save({ silent }: { silent: boolean }) {
 		if (data.locked || !data.canEdit) return;
 		if (saveInFlight) {
@@ -134,6 +167,12 @@
 
 			const updated = await res.json();
 			savedContent = body;
+			// The server fills linked values from their sources. Show them, unless
+			// the author has typed since.
+			if (typeof updated?.content === 'string' && updated.content !== body && content === body) {
+				content = updated.content;
+				savedContent = updated.content;
+			}
 			// The server re-reads `title:` from frontmatter on every update, so the
 			// heading follows what the document actually declares.
 			if (updated?.title) title = updated.title;
@@ -417,6 +456,29 @@
 			</p>
 		</div>
 
+		{#if isForm(content)}
+			<a href="/f/{data.note.publicId}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm"
+				>Open form</a
+			>
+			<a
+				href={resolve('/(app)/notes/[id]/responses', { id: data.note.publicId })}
+				class="btn btn-ghost btn-sm">Responses</a
+			>
+		{/if}
+		{#if isSheet(content)}
+			<a
+				href={resolve('/(app)/notes/[id]/sheet', { id: data.note.publicId })}
+				class="btn btn-ghost btn-sm">Open as sheet</a
+			>
+		{/if}
+		{#if isView(content)}
+			<a
+				href={resolve('/(app)/notes/[id]/board', { id: data.note.publicId })}
+				class="btn btn-ghost btn-sm">Open board</a
+			>
+		{/if}
+		<PinButton id={data.note.publicId} pinned={pinnedHere} />
+
 		{#if data.canEdit}
 			<div class="join" role="group" aria-label="Mode">
 				<button
@@ -472,6 +534,51 @@
 			</button>
 		{/if}
 	</header>
+
+	{#if data.suggestions.length}
+		<section
+			aria-label="Suggested updates"
+			class="max-h-72 overflow-y-auto border-b border-base-300 bg-info/5 px-4 py-3 text-sm"
+		>
+			<h2 class="font-semibold">Linked data changed. Want to update the text around it?</h2>
+			{#if suggestionError}<p role="alert" class="mt-1 text-error">{suggestionError}</p>{/if}
+			<ul class="mt-2 space-y-3">
+				{#each data.suggestions as sug (sug.id)}
+					<li aria-label="Suggestion" class="rounded-box border border-base-300 bg-base-100 p-3">
+						<p class="text-xs text-base-content/60">{sug.reason}</p>
+						<p class="mt-2 text-base-content/50 line-through">{prose(sug.oldText)}</p>
+						<p class="mt-1">{prose(sug.newText)}</p>
+						<div class="mt-2 flex gap-2">
+							<button
+								class="btn btn-primary btn-xs"
+								disabled={settling !== null}
+								onclick={() => settle(sug.id, 'accept')}>Accept</button
+							>
+							<button
+								class="btn btn-ghost btn-xs"
+								disabled={settling !== null}
+								onclick={() => settle(sug.id, 'dismiss')}>Dismiss</button
+							>
+						</div>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
+	{#if data.linkedFrom.length}
+		<nav
+			aria-label="Linked from"
+			class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-300 px-4 py-1.5 text-xs"
+		>
+			<span class="text-base-content/50">Linked from</span>
+			{#each data.linkedFrom as l (l.id)}
+				<a href={resolve('/(app)/notes/[id]/edit', { id: l.id })} class="link link-hover"
+					>{l.title || 'Untitled'}</a
+				>
+			{/each}
+		</nav>
+	{/if}
 
 	<div class="flex min-h-0 flex-1 overflow-hidden">
 		<!-- Editor: slides in from the left in edit mode. -->

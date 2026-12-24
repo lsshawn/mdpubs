@@ -11,7 +11,13 @@ export default defineConfig({
 		sveltekit({
 			preprocess: vitePreprocess(),
 			inspector: { toggleKeyCombo: 'alt-g' },
-			adapter: adapter(),
+			// E2E runs on local bindings: dev otherwise talks to the real R2 bucket, so
+			// a test that creates or purges a note would write to production storage.
+			adapter: adapter(
+				process.env.E2E_LOCAL_BINDINGS
+					? { platformProxy: { remoteBindings: false, persist: { path: 'e2e/.tmp/wrangler' } } }
+					: undefined
+			),
 			// CSRF is enforced in hooks.server.ts (handleCsrf), which exempts API-key
 			// requests from the CLI and Neovim plugin.
 			csrf: { trustedOrigins: ['*'] }

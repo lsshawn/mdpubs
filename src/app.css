@@ -91,3 +91,16 @@ html {
 	opacity: 0.45;
 	user-select: none;
 }
+
+/*
+	Dropdowns opened with the popover API (row menus, the workspace switcher)
+	sit in the top layer, so no table or card can clip them. Leave a small gap
+	under the trigger, and flip above it when there is no room below, as on the
+	last rows of a long list.
+*/
+@supports (position-area: bottom) {
+	.dropdown[popover] {
+		margin-block: 0.25rem;
+		position-try-fallbacks: flip-block, flip-inline;
+	}
+}

@@ -31,6 +31,7 @@ import { canReadPrivateNote, getOrgRole, resolveNoteOrg } from '#lib/server/org.
 import { settingsFromFrontmatter } from '#lib/helpers/frontmatter-settings.js';
 import { renderNumberedCode } from '#lib/helpers/code-lines.js';
 import { keepReferencedImages } from '#lib/helpers/image-refs.js';
+import { isSheet, withComputedValues } from '#lib/sheet/markdown.js';
 import matter from 'gray-matter';
 import { marked } from 'marked';
 import { sanitizeNoteHtml } from '#lib/server/sanitize.js';
@@ -310,7 +311,12 @@ export class NoteService {
 			}
 		}
 
-		const content = noteData.content || '';
+		let content = noteData.content || '';
+		{
+			// A new note's linked values start out current.
+			const { refreshLinked } = await import('#lib/server/linked-sync.js');
+			content = (await refreshLinked(content, { userId, orgId: null })).content;
+		}
 
 		// Resolve which org this note belongs to (mdpubs-company frontmatter →
 		// user default → personal), verifying membership. Throws on an explicit
@@ -357,6 +363,10 @@ export class NoteService {
 		// `mdpubs-guests` frontmatter → note_guests. Lazy import: guest-sync pulls in mail.
 		const { syncGuests } = await import('#lib/server/guest-sync.js');
 		await syncGuests(newNote);
+		const { syncProps } = await import('#lib/server/props-sync.js');
+		await syncProps(newNote);
+		const { syncLinks } = await import('#lib/server/links-sync.js');
+		await syncLinks(newNote);
 
 		// Create first version record
 		await this.db.createNoteVersion({
@@ -587,8 +597,14 @@ export class NoteService {
 		userId: string,
 		updateData: UpdateNoteRequest,
 		defaultOrgId?: string | null,
-		/** notifyGuests: false adds new guests without emailing them. */
-		opts: { notifyGuests?: boolean } = {}
+		/**
+		 * notifyGuests: false adds new guests without emailing them.
+		 * recordAs: whose name the saved version carries, when that isn't
+		 * `userId`. A sheet respondent fills cells through the author's rights
+		 * (src/lib/server/sheet.ts checks they own those rows), and the history
+		 * still says who typed the numbers.
+		 */
+		opts: { notifyGuests?: boolean; recordAs?: string; linkDepth?: number } = {}
 	): Promise<Note> {
 		// First check if the note exists and belongs to the user
 		const existingNote = await this.db.getNoteById(noteId);
@@ -638,8 +654,16 @@ export class NoteService {
 		}
 
 		const oldImageMap = existingNote.imageMap || {};
-		const content =
+		let content =
 			updateData.content !== undefined ? updateData.content : existingNote.content || '';
+		// Linked values (src/lib/linked.ts) take their sources' current values.
+		// Never on a signed note: what was signed stays as it was signed.
+		let linked: import('#lib/server/linked-sync.js').Refresh | null = null;
+		if (updateData.content !== undefined && !(await this.db.noteHasSignatures(noteId))) {
+			const { refreshLinked } = await import('#lib/server/linked-sync.js');
+			linked = await refreshLinked(content, { userId: authorId, orgId: existingNote.orgId });
+			content = linked.content;
+		}
 		let finalContent = content;
 		let finalImageMap: Record<string, string> | undefined;
 
@@ -725,6 +749,10 @@ export class NoteService {
 		if (updateData.content !== undefined) {
 			const { syncGuests } = await import('#lib/server/guest-sync.js');
 			await syncGuests(updatedNote, { notify: opts.notifyGuests });
+			const { syncProps } = await import('#lib/server/props-sync.js');
+			await syncProps(updatedNote);
+			const { syncLinks } = await import('#lib/server/links-sync.js');
+			await syncLinks(updatedNote);
 		}
 
 		// Create new version record. Skipped for autosave (see skipVersion) so the
@@ -736,9 +764,25 @@ export class NoteService {
 				title: updatedNote.title,
 				content: finalContent,
 				fileExtension: updatedNote.fileExtension,
-				userId,
+				userId: opts.recordAs ?? userId,
 				createdAt: now
 			});
+		}
+
+		if (updateData.content !== undefined) {
+			const sync = await import('#lib/server/linked-sync.js');
+			if (linked?.changes.length)
+				await sync
+					.suggestRewrites(
+						{ id: noteId, orgId: updatedNote.orgId, content: finalContent },
+						linked.changes
+					)
+					.catch((e) => console.error('[NoteService] linked suggestions failed', e));
+			// Notes that quote this one take the new values.
+			if (finalContent !== (existingNote.content || ''))
+				await sync
+					.propagate(updatedNote, opts.recordAs ?? userId, opts.linkDepth ?? 0)
+					.catch((e) => console.error('[NoteService] linked update failed', e));
 		}
 
 		return updatedNote;
@@ -845,6 +889,9 @@ export class NoteService {
 		html: string;
 		toc: TocItem[];
 	} {
+		// A sheet note keeps `=SUM(...)` in its file; readers see the values.
+		if (isSheet(content)) content = withComputedValues(content);
+
 		let toc: TocItem[] = [];
 		let contentWithoutToc = content;
 		const slugger = new GithubSlugger();

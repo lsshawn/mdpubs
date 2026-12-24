@@ -24,8 +24,11 @@
 	 * to avoid two stacked headers. The public note view (/(public)/[id]) and the
 	 * login screen opt out of the navbar too.
 	 */
+	// Forms and fill-in links are filled by people who don't know mdpubs: no site chrome.
+	const BARE = ['/(public)/f/[id]', '/(public)/fill/[token]'];
 	let hideSiteChrome = $derived(
-		page.route.id === '/(public)/[id]' ||
+		BARE.includes(page.route.id ?? '') ||
+			page.route.id === '/(public)/[id]' ||
 			page.route.id === '/(public)/login' ||
 			page.route.id?.startsWith('/(app)') === true
 	);
@@ -144,7 +147,7 @@
 		{@render children()}
 	</main>
 	<!-- The landing page puts its feedback button in its own footer instead. -->
-	{#if !['/(public)/[id]', '/(public)', '/(public)/login'].includes(page.route.id ?? '')}
+	{#if ![...BARE, '/(public)/[id]', '/(public)', '/(public)/login'].includes(page.route.id ?? '')}
 		<!--
 			Floating variant is desktop-only — the component hides its own root below
 			`md`. On mobile the trigger lives in the navbar instead (public navbar

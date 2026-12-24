@@ -1,4 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import { isForm } from '#lib/form/schema.js';
 import { env } from 'cloudflare:workers';
 import { and, eq, isNull } from 'drizzle-orm';
 import { config } from '#lib/config.js';
@@ -91,6 +92,15 @@ async function customDomainRedirect(
 export const load: PageServerLoad = async ({ params, fetch, url, locals, setHeaders }) => {
 	const away = await customDomainRedirect(params.id, url, locals.user?.id);
 	if (away) redirect(302, away, { external: true });
+
+	// A form's page is the form itself: one question at a time, at /f/<id>.
+	if (!url.searchParams.has('embed')) {
+		const [f] = await db
+			.select({ content: noteTable.content })
+			.from(noteTable)
+			.where(and(eq(noteTable.publicId, params.id), isNull(noteTable.deletedAt)));
+		if (f && isForm(f.content)) redirect(302, `/f/${params.id}${url.search}`);
+	}
 
 	try {
 		const showDiffs = url.searchParams.get('diffs') === 'true';

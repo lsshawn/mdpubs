@@ -791,3 +791,166 @@ export type OAuthClient = typeof oauthClient.$inferSelect;
 export type NotifyPref = typeof notifyPref.$inferSelect;
 export type CommentFollow = typeof commentFollow.$inferSelect;
 export type NotifyOutbox = typeof notifyOutbox.$inferSelect;
+
+/**
+ * Answers to a form note (mdpubs-form: true; src/lib/form). One row per
+ * respondent submission; editing it through its edit link updates the row.
+ * `answers` maps question id to the value, in the shapes src/lib/form/answers.ts
+ * checks. Archived rows are kept but out of the inbox; deleted rows are soft
+ * deleted and can be restored.
+ */
+export const formResponse = sqliteTable(
+	'form_responses',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => `rsp_${noteId()}`),
+		noteId: integer('note_id')
+			.notNull()
+			.references(() => note.id, { onDelete: 'cascade' }),
+		email: text('email'),
+		name: text('name'),
+		// The signed-in respondent, when there was one.
+		userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
+		answers: text('answers', { mode: 'json' }).notNull().$type<Record<string, unknown>>(),
+		// The note version the form had when this was last saved.
+		formVersion: integer('form_version'),
+		// SHA-256 of the key in the respondent's edit link.
+		editKeyHash: text('edit_key_hash'),
+		createdAt: integer('created_at', { mode: 'timestamp' })
+			.notNull()
+			.$defaultFn(() => new Date()),
+		updatedAt: integer('updated_at', { mode: 'timestamp' })
+			.notNull()
+			.$defaultFn(() => new Date()),
+		archivedAt: integer('archived_at', { mode: 'timestamp' }),
+		deletedAt: DeletedAt
+	},
+	(t) => ({
+		noteIdx: index('idx_form_responses_note_id').on(t.noteId, t.createdAt),
+		emailIdx: index('idx_form_responses_email').on(t.noteId, t.email)
+	})
+);
+
+export type FormResponse = typeof formResponse.$inferSelect;
+
+/**
+ * Who a form was sent to. The token in each person's link is random and kept
+ * here, so one link can be revoked and reminders reuse the same link.
+ */
+export const formInvite = sqliteTable(
+	'form_invites',
+	{
+		id: text('id')
+			.primaryKey()
+			.$defaultFn(() => `inv_${noteId()}`),
+		noteId: integer('note_id')
+			.notNull()
+			.references(() => note.id, { onDelete: 'cascade' }),
+		email: text('email').notNull(),
+		token: text('token').notNull(),
+		sentAt: integer('sent_at', { mode: 'timestamp' }),
+		remindedAt: integer('reminded_at', { mode: 'timestamp' }),
+		revokedAt: integer('revoked_at', { mode: 'timestamp' }),
+		createdAt: integer('created_at', { mode: 'timestamp' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(t) => ({
+		emailIdx: uniqueIndex('idx_form_invites_note_email').on(t.noteId, t.email),
+		tokenIdx: uniqueIndex('idx_form_invites_token').on(t.token)
+	})
+);
+
+export type FormInvite = typeof formInvite.$inferSelect;
+
+/**
+ * A note's frontmatter fields, one row per value, rebuilt on every save
+ * (src/lib/server/props-sync.ts). Boards and tables query notes through this
+ * index; the frontmatter itself stays where the value actually lives.
+ */
+export const noteProp = sqliteTable(
+	'note_props',
+	{
+		noteId: integer('note_id')
+			.notNull()
+			.references(() => note.id, { onDelete: 'cascade' }),
+		key: text('key').notNull(),
+		value: text('value').notNull(),
+		// Lower case, for matching and grouping without caring about case.
+		norm: text('norm').notNull()
+	},
+	(t) => ({
+		noteIdx: index('idx_note_props_note').on(t.noteId),
+		keyIdx: index('idx_note_props_key').on(t.key, t.norm)
+	})
+);
+
+/** Notes a person pinned to the top of their sidebar. Per person, not per note. */
+export const notePin = sqliteTable(
+	'note_pins',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		noteId: integer('note_id')
+			.notNull()
+			.references(() => note.id, { onDelete: 'cascade' }),
+		createdAt: integer('created_at', { mode: 'timestamp' })
+			.notNull()
+			.$defaultFn(() => new Date())
+	},
+	(t) => ({
+		pk: uniqueIndex('idx_note_pins_user_note').on(t.userId, t.noteId)
+	})
+);
+
+/**
+ * Plain markdown links from one note to another mdpubs note, rebuilt on every
+ * save (src/lib/server/links-sync.ts): what "Linked from" lists.
+ */
+export const noteLink = sqliteTable(
+	'note_links',
+	{
+		fromNoteId: integer('from_note_id')
+			.notNull()
+			.references(() => note.id, { onDelete: 'cascade' }),
+		toPublicId: text('to_public_id').notNull()
+	},
+	(t) => ({
+		fromIdx: index('idx_note_links_from').on(t.fromNoteId),
+		toIdx: index('idx_note_links_to').on(t.toPublicId)
+	})
+);
+
+/**
+ * A suggested rewrite of a paragraph, made when a linked value it depends on
+ * changed and the note asked for a rewrite prompt (src/lib/server/linked-sync.ts).
+ * The author accepts or dismisses it; nothing is rewritten on its own.
+ */
+export const noteSuggestion = sqliteTable(
+	'note_suggestions',
+	{
+		id: text('id').primaryKey(),
+		noteId: integer('note_id')
+			.notNull()
+			.references(() => note.id, { onDelete: 'cascade' }),
+		/** The note whose change caused it. */
+		sourcePublicId: text('source_public_id').notNull(),
+		oldText: text('old_text').notNull(),
+		newText: text('new_text').notNull(),
+		/** What changed, in a sentence: "Environment/C4(a)/Total went from 200 to 238." */
+		reason: text('reason').notNull(),
+		/** 'ai' or 'swap' (no AI: the old value replaced in the prose). */
+		via: text('via').notNull(),
+		/** The value changes behind it, [[from, to], ...], so a later change can chain on. */
+		swaps: text('swaps', { mode: 'json' }).$type<[string, string][]>().notNull().default([]),
+		status: text('status').notNull().default('open'),
+		createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+		resolvedAt: integer('resolved_at', { mode: 'timestamp' }),
+		resolvedBy: text('resolved_by')
+	},
+	(t) => ({
+		noteIdx: index('idx_note_suggestions_note').on(t.noteId, t.status)
+	})
+);

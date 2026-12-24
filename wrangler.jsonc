@@ -114,6 +114,9 @@
 	// Browser Run (headless Chrome) for the Download PDF button (/api/pdf).
 	// Workers Paid includes 10 browser hours a month, then $0.09 an hour.
 	"browser": { "binding": "BROWSER" },
+	// Workers AI: maps an uploaded spreadsheet onto a form grid when the column
+	// names alone are not enough (src/lib/server/form-import.ts).
+	"ai": { "binding": "AI" },
 	// Cloudflare Images binding for on-the-fly resize/WebP (replaces server-side
 	// sharp). Originals live in R2; delivery transforms happen via URL.
 	"images": {

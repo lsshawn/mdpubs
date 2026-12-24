@@ -22,9 +22,10 @@ export function renderNumberedCode(text: string, info: string | undefined): stri
 	const start = parseLineNumbers(info);
 	if (start === null) return null;
 	const lang = (info ?? '').match(/^\S*/)?.[0] ?? '';
-	const langClass = lang && lang !== 'showLineNumbers' && !lang.startsWith('showLineNumbers=')
-		? ` class="language-${escapeHtml(lang)}"`
-		: '';
+	const langClass =
+		lang && lang !== 'showLineNumbers' && !lang.startsWith('showLineNumbers=')
+			? ` class="language-${escapeHtml(lang)}"`
+			: '';
 	const lines = text.replace(/\n$/, '').split('\n');
 	const width = String(start + lines.length - 1).length;
 	const body = lines.map((l) => `<span class="code-line">${escapeHtml(l)}</span>`).join('\n');

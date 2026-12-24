@@ -10,7 +10,10 @@ test('reads mdpubs-is-private as a boolean', () => {
 
 test('ignores a missing or odd privacy value', () => {
 	assert.equal(settingsFromFrontmatter('---\ntitle: x\n---\nhi').isPrivate, undefined);
-	assert.equal(settingsFromFrontmatter('---\nmdpubs-is-private: maybe\n---\n').isPrivate, undefined);
+	assert.equal(
+		settingsFromFrontmatter('---\nmdpubs-is-private: maybe\n---\n').isPrivate,
+		undefined
+	);
 	assert.deepEqual(settingsFromFrontmatter('no frontmatter'), {});
 });
 

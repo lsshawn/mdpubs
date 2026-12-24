@@ -151,3 +151,91 @@ export function readingMinutes(html: string): number {
 		.filter(Boolean).length;
 	return Math.max(1, Math.round(words / 230));
 }
+
+/**
+ * The running header and footer on every printed page (Print and Download
+ * PDF), from `mdpubs-print`. Chrome and Edge draw them in the page margin;
+ * iPhone Safari and Firefox print without them.
+ *
+ * ```yaml
+ * mdpubs-print:
+ *   header: Acme Sdn. Bhd. ESG report 2026   # top left
+ *   header-right: Draft                      # top right
+ *   footer: Confidential                     # bottom left
+ *   page-numbers: "Page {page} of {pages}"   # bottom right; false hides them
+ *   cover: true                              # page 1 has none of these
+ *   cover-background: "#23452F"             # page 1 in this colour, edge to edge
+ * ```
+ */
+export interface PrintPage {
+	header: string | null;
+	headerRight: string | null;
+	footer: string | null;
+	pageNumbers: string | null;
+	cover: boolean;
+	coverBackground: string | null;
+}
+
+export const DEFAULT_PAGE_NUMBERS = '{page} of {pages}';
+
+export function printPageFrom(fm: Frontmatter): PrintPage {
+	const p = obj(fm?.['mdpubs-print']) ?? {};
+	const short = (v: unknown) => text(v)?.slice(0, 120) ?? null;
+	const numbers = p['page-numbers'];
+	return {
+		header: short(p.header),
+		headerRight: short(p['header-right']),
+		footer: short(p.footer),
+		pageNumbers:
+			numbers === false || numbers === 'false' ? null : (short(numbers) ?? DEFAULT_PAGE_NUMBERS),
+		cover: flag(p.cover, false),
+		coverBackground: safeColor(p['cover-background'])
+	};
+}
+
+/** A CSS string literal that can't close the string, the rule or the <style>. */
+function cssString(s: string): string {
+	return `"${s.replace(/[\\"<>\n\r]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
+}
+
+/** `{page}` and `{pages}` become page counters; the rest is literal text. */
+function marginContent(s: string): string {
+	return s
+		.split(/(\{pages?\})/)
+		.filter(Boolean)
+		.map((part) =>
+			part === '{page}' ? 'counter(page)' : part === '{pages}' ? 'counter(pages)' : cssString(part)
+		)
+		.join(' ');
+}
+
+/**
+ * The @page rules for a PrintPage, for a <style> in the page head. The margin
+ * lives here too, not in the page's own CSS: Chrome lets a later plain @page
+ * rule beat @page:first. A cover can't drop its margin (Chrome lays every
+ * page out at page 1's width), so cover-background paints the sheet instead.
+ */
+export function printPageCss(p: PrintPage): string {
+	const box = (where: string, s: string | null) =>
+		s ? `@${where}{content:${marginContent(s)};font:8pt sans-serif;color:#777}` : '';
+	const boxes =
+		box('top-left', p.header) +
+		box('top-right', p.headerRight) +
+		box('bottom-left', p.footer) +
+		box('bottom-right', p.pageNumbers);
+	const none = ['top-left', 'top-right', 'bottom-left', 'bottom-right']
+		.map((w) => `@${w}{content:none}`)
+		.join('');
+	// With a cover colour the sheet itself is painted (white, page 1 the colour)
+	// and the document is see-through: content is clipped at the margin, so a
+	// coloured block alone would leave a seam where it meets the margin.
+	const sheet = p.cover && p.coverBackground;
+	return (
+		`@media print{@page{margin:16mm 16mm 18mm;${sheet ? 'background:#fff;' : ''}${boxes || '@bottom-right{content:none}'}}` +
+		(sheet ? 'html:root,html body{background:transparent!important}' : '') +
+		(p.cover
+			? `@page:first{${p.coverBackground ? `background:${p.coverBackground};` : ''}${none}}`
+			: '') +
+		'}'
+	);
+}

@@ -18,7 +18,13 @@ export const WEBHOOK_EVENTS = [
 	'comment.reopened',
 	'comment.deleted',
 	'note.updated',
-	'sign.completed'
+	'sign.completed',
+	'form.submitted',
+	'form.updated',
+	'form.archived',
+	'form.unarchived',
+	'form.deleted',
+	'form.restored'
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 

@@ -28,6 +28,7 @@
 
 import { createHash } from 'node:crypto';
 import { database, NotFoundError, NoteNotOwnedError } from '../db';
+import { readFrontmatterList } from './frontmatter-list';
 import { canReadPrivateNote } from '#lib/server/org.js';
 import { uploadFile, publicUrl, deleteFiles } from '#lib/server/storage.js';
 import type { R2Bucket } from '@cloudflare/workers-types';
@@ -207,35 +208,18 @@ class SignService {
 				const orderMatch = block.match(/^\s*mdpubs-sign-order:\s*(sequential|parallel)\s*$/im);
 				if (orderMatch) order = orderMatch[1].toLowerCase() as 'sequential' | 'parallel';
 				// `mdpubs-signers:` (fixed) and `mdpubs-signers-open:` (open label list).
-				// The `\Z` is preserved byte-faithfully from the original signing logic
-				// (in JS regex it matches a literal `Z`); do not "fix" the escape.
-				// eslint-disable-next-line no-useless-escape
-				const listMatch = block.match(/^\s*mdpubs-signers:\s*\r?\n([\s\S]*?)(?=^\S|\Z)/im);
-				if (listMatch) {
-					const items = listMatch[1].matchAll(/^\s*-\s*(.+?)\s*$/gim);
-					for (const item of items) {
-						const s = this.parseSigner(item[1].replace(/^["']|["']$/g, ''));
-						if (s) signers.push(s);
-					}
+				// Each list may be the last key in the block (readFrontmatterList).
+				for (const item of readFrontmatterList(block, 'mdpubs-signers')) {
+					const s = this.parseSigner(item);
+					if (s) signers.push(s);
 				}
-				// eslint-disable-next-line no-useless-escape
-				const openMatch = block.match(/^\s*mdpubs-signers-open:\s*\r?\n([\s\S]*?)(?=^\S|\Z)/im);
-				if (openMatch) {
-					const items = openMatch[1].matchAll(/^\s*-\s*(.+?)\s*$/gim);
-					for (const item of items) {
-						const label = item[1].replace(/^["']|["']$/g, '').trim();
-						signers.push({ name: label || 'Signer', email: '', open: true });
-					}
+				for (const label of readFrontmatterList(block, 'mdpubs-signers-open')) {
+					signers.push({ name: label || 'Signer', email: '', open: true });
 				}
 				// Custom fields: `mdpubs-signer-fields:` list. Trailing `?` = optional.
-				// eslint-disable-next-line no-useless-escape
-				const fieldsMatch = block.match(/^\s*mdpubs-signer-fields:\s*\r?\n([\s\S]*?)(?=^\S|\Z)/im);
-				if (fieldsMatch) {
-					const items = fieldsMatch[1].matchAll(/^\s*-\s*(.+?)\s*$/gim);
-					for (const item of items) {
-						const f = this.parseField(item[1].replace(/^["']|["']$/g, ''));
-						if (f) fields.push(f);
-					}
+				for (const item of readFrontmatterList(block, 'mdpubs-signer-fields')) {
+					const f = this.parseField(item);
+					if (f) fields.push(f);
 				}
 			}
 		}
