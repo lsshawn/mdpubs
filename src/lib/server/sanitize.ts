@@ -337,7 +337,8 @@ export function cleanStyle(style: string): string {
 			const value = d.slice(i + 1).trim();
 			if (!/^-{0,2}[a-z][a-z0-9-]*$/.test(prop) || !value) return false;
 			if (BAD_STYLE.test(value) || BAD_STYLE.test(prop)) return false;
-			if (prop === 'position' && /fixed|sticky/i.test(value)) return false;
+			// var() could hide the word.
+			if (prop === 'position' && /fixed|sticky|\(/i.test(value)) return false;
 			return true;
 		})
 		.join('; ');

@@ -7,7 +7,9 @@
  * Who sees what: a public note is rendered as an anonymous visitor and cached at
  * the edge per version, so a reader's login never leaks into a shared copy. A
  * private note is rendered with the reader's own session cookie (the browser
- * sees exactly what they see, a login gate included) and is never cached.
+ * sees exactly what they see, a login gate included) and is never cached. A
+ * reader inside an embed has no login: their token goes to the page, which checks
+ * it the same way as when they opened the document.
  */
 import { error } from '@sveltejs/kit';
 import { env, waitUntil } from 'cloudflare:workers';
@@ -15,6 +17,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { note as noteTable } from '#lib/server/db/schema.js';
 import { sessionCookieName } from '#lib/server/auth.js';
+import { blockStamp } from '#lib/server/api/note-cache.js';
 import type { RequestHandler } from './$types';
 
 /** One 0/1 per print-menu switch, in PrintMenu's order. Anything else: defaults. */
@@ -41,6 +44,7 @@ export const GET: RequestHandler = async ({ params, url, cookies }) => {
 			title: noteTable.title,
 			version: noteTable.version,
 			updatedAt: noteTable.updatedAt,
+			orgId: noteTable.orgId,
 			isPrivate: noteTable.isPrivate
 		})
 		.from(noteTable)
@@ -51,10 +55,14 @@ export const GET: RequestHandler = async ({ params, url, cookies }) => {
 	const page = new URL(`/${params.id}`, url.origin);
 	if (SETTINGS.test(s)) page.searchParams.set('print', s);
 
+	const embed = url.searchParams.get('embed');
+	if (row.isPrivate && embed) page.searchParams.set('embed', embed);
+
 	const session = cookies.get(sessionCookieName);
-	const cacheable = !row.isPrivate;
-	// Version and edit time both: a block (letterhead) edit bumps updatedAt only.
-	const cacheKey = `${url.origin}/api/pdf/${params.id}?s=${s}&v=${row.version}-${+(row.updatedAt ?? 0)}`;
+	// A company block or stylesheet edit changes the pages without a new version.
+	const blocks = row.isPrivate ? null : await blockStamp(row.orgId);
+	const cacheable = blocks !== null;
+	const cacheKey = `${url.origin}/api/pdf/${params.id}?s=${s}&v=${row.version}-${+(row.updatedAt ?? 0)}${blocks}`;
 	const cache = cacheable ? edgeCache() : null;
 	const hit = await cache?.match(cacheKey);
 	if (hit) {
@@ -66,7 +74,7 @@ export const GET: RequestHandler = async ({ params, url, cookies }) => {
 	const res = await env.BROWSER.quickAction('pdf', {
 		url: page.href,
 		cookies:
-			!cacheable && session
+			row.isPrivate && session
 				? [{ name: sessionCookieName, value: session, url: url.origin }]
 				: undefined,
 		gotoOptions: { waitUntil: 'networkidle2', timeout: 30000 },

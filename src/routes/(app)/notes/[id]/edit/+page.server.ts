@@ -57,17 +57,19 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const locked = await database.noteHasSignatures(row.id);
 
 	let html = '';
+	let css = '';
+	let frontmatter: Record<string, unknown> = {};
 	if (noteService.isMarkdownFile(row.fileExtension || undefined) || row.fileExtension === '') {
 		try {
 			const blocks = await loadNoteBlocks(row);
-			html = parseCustomComponentsInHtml(
-				noteService.parseMarkdownContent(row.content || '', row.imageMap, {
-					blocks,
-					showMissing: canEdit,
-					internal: insider ? 'show' : 'hide'
-				}).html,
-				{ apiUrl: config.apiUrl }
-			);
+			const parsed = noteService.parseMarkdownContent(row.content || '', row.imageMap, {
+				blocks,
+				showMissing: canEdit,
+				internal: insider ? 'show' : 'hide'
+			});
+			html = parseCustomComponentsInHtml(parsed.html, { apiUrl: config.apiUrl });
+			css = parsed.css;
+			frontmatter = parsed.frontmatter;
 		} catch (e) {
 			// A half-written frontmatter block: the editor's preview shows why.
 			const msg = e instanceof Error ? e.message : 'Could not render this note.';
@@ -87,6 +89,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			updatedAt: row.updatedAt
 		},
 		html,
+		css,
+		frontmatter,
 		canEdit,
 		locked,
 		linkedFrom: await backlinks(row.publicId, locals.user.id),

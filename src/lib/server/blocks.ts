@@ -5,15 +5,27 @@
  * Freezing: once a note's signing has started, its blocks render as they stood
  * then (org_block_versions), so a block edit never changes a signed document.
  */
+import matter from 'gray-matter';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.js';
 import { orgBlock, orgBlockVersion, signatureRequest } from '#lib/server/db/schema.js';
 import { blockNames } from '#lib/helpers/block-markers.js';
+import { styleBlockNames } from '#lib/server/doc-css.js';
 
 export { BLOCK_NAME } from '#lib/helpers/block-markers.js';
 
+/** The stylesheets a note asks for (`mdpubs-style`), as block names. */
+function stylesOf(content: string): string[] {
+	if (!content.includes('mdpubs-style')) return [];
+	try {
+		return styleBlockNames(matter(content).data);
+	} catch {
+		return []; // Half-written frontmatter: the renderer reports it.
+	}
+}
+
 /**
- * The blocks a note uses, by name, as its renderer should see them: the live
+ * The blocks a note uses, stylesheets included, by name, as its renderer should see them: the live
  * content for a draft, or the content as of the start of signing for a note
  * with a signature request. Undefined when the note uses none.
  */
@@ -22,7 +34,8 @@ export async function loadNoteBlocks(note: {
 	orgId?: string | null;
 	content?: string | null;
 }): Promise<Map<string, string> | undefined> {
-	const names = blockNames(note.content || '');
+	const content = note.content || '';
+	const names = [...new Set([...blockNames(content), ...stylesOf(content)])];
 	if (!names.length) return undefined;
 	const found = new Map<string, string>();
 	if (!note.orgId) return found;

@@ -4,6 +4,8 @@
  *   GET     the block; ?versions=1 adds every saved version; ?format=raw
  *           answers with just its content, as text (the CLI prints that)
  *   PUT     create or update: { content, description? }; each change is a new version
+ *           (a stylesheet, named *-css, also answers with `dropped`: the rules
+ *           that will not apply, and why)
  *   DELETE  remove it (owners and admins). Signed notes keep the version they
  *           were signed with; drafts using it render nothing in its place.
  */
@@ -15,6 +17,8 @@ import {
 	getBlock,
 	saveBlock
 } from '#lib/server/org-blocks.js';
+import { cleanDocCss, isStyleBlock } from '#lib/server/doc-css.js';
+import { publicUrl } from '#lib/server/storage.js';
 import { blockCaller, json } from '../shared.js';
 
 const missing = (name: string) => json({ error: `No block named "${name}".` }, 404);
@@ -44,6 +48,9 @@ export async function PUT(event: RequestEvent): Promise<Response> {
 		return json({ error: 'Send JSON: { content, description? }' }, 400);
 	try {
 		const block = await saveBlock(caller.orgId, caller.userId, event.params.name!, input);
+		if (isStyleBlock(block.name)) {
+			return json({ ...block, dropped: cleanDocCss(block.content, publicUrl('')).dropped });
+		}
 		return json(block);
 	} catch (e) {
 		if (e instanceof BlockInputError) return json({ error: e.message }, 400);

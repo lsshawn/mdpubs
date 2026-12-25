@@ -81,6 +81,7 @@
 		"marked-footnote": "^1.4.0",
 		"nanoid": "^5.1.6",
 		"postal-mime": "^4.2.1",
+		"postcss": "^8.5.29",
 		"read-excel-file": "^9.3.32",
 		"sanitize-html": "^2.18.2",
 		"stripe": "^18.5.0",

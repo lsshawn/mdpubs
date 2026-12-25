@@ -63,13 +63,16 @@
 		settings = $bindable(),
 		hasToc = false,
 		hasFootnotes = false,
-		pdfUrl = null
+		pdfUrl = null,
+		embedToken = null
 	}: {
 		settings: PrintSettings;
 		hasToc?: boolean;
 		hasFootnotes?: boolean;
 		/** /api/pdf/<id>: a PDF made on the server, the same on every device. */
 		pdfUrl?: string | null;
+		/** Set for a reader inside an embed, who has no login to make the PDF with. */
+		embedToken?: string | null;
 	} = $props();
 
 	let open = $state(false);
@@ -221,7 +224,7 @@
 				     PDF matches desktop. So Download comes first, Print second. -->
 				<!-- eslint-disable svelte/no-navigation-without-resolve -->
 				<a
-					href={`${pdfUrl}?s=${encodePrintSettings(settings)}`}
+					href={`${pdfUrl}?s=${encodePrintSettings(settings)}${embedToken ? `&embed=${encodeURIComponent(embedToken)}` : ''}`}
 					class="btn mt-3 w-full btn-sm btn-primary"
 					download
 					onclick={startDownload}

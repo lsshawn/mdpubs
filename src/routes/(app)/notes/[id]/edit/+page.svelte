@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { beforeNavigate, invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
-	import { NOTE_PROSE } from '#lib/helpers/note-prose.js';
+	import { noteClass } from '#lib/helpers/note-prose.js';
 	import { formatDateTime } from '#lib/helpers/index.js';
 	import { isSheet } from '#lib/sheet/markdown.js';
 	import { isView } from '#lib/records.js';
@@ -61,6 +61,9 @@
 	// Rendered with the page (see +page.server.ts), so view mode paints at once.
 	// svelte-ignore state_referenced_locally
 	let previewHtml = $state(data.html);
+	// The company stylesheet (mdpubs-style) and whether the note is raw (mdpubs-raw).
+	let previewCss = $state(data.css);
+	let previewFm = $state<Record<string, unknown>>(data.frontmatter);
 	/** The text previewHtml was rendered from: no re-render until it changes. */
 	// svelte-ignore state_referenced_locally
 	let renderedContent = data.note.content;
@@ -209,6 +212,8 @@
 				return;
 			}
 			previewHtml = payload.html ?? '';
+			previewCss = payload.css ?? '';
+			previewFm = payload.frontmatter ?? {};
 			renderedContent = body;
 			previewError = null;
 		} catch (e) {
@@ -426,7 +431,12 @@
 	let wordCount = $derived(content.trim() ? content.trim().split(/\s+/).length : 0);
 </script>
 
-<svelte:head><title>{title || 'Untitled'}{mode === 'edit' ? ' · Edit' : ''}</title></svelte:head>
+<svelte:head>
+	{#if previewCss}
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -- cleaned and scoped by cleanDocCss -->
+		{@html `<style data-doc-css>${previewCss}</style>`}
+	{/if}<title>{title || 'Untitled'}{mode === 'edit' ? ' · Edit' : ''}</title></svelte:head
+>
 <svelte:window on:keydown={onKeydown} />
 
 <!--
@@ -723,7 +733,7 @@
 						Rendered by our own server-side pipeline from the author's own
 						markdown, matching how the published page injects it.
 					-->
-					<article class={NOTE_PROSE}>
+					<article class={noteClass(previewFm)}>
 						<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 						{@html previewHtml}
 					</article>

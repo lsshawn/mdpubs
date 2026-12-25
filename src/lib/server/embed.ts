@@ -10,11 +10,13 @@
  *   across visits, with no mdpubs account and no name prompt.
  *
  * It grants reading and commenting only. It is signed with the note owner's
- * stored API-key hash, so there is no extra secret to configure, and rotating
- * the API key cancels every token made with it.
+ * stored API-key hash, so rotating the API key cancels every token made with
+ * it. An owner who has no API key (they publish with the CLI or a company key)
+ * gets one signed with the server's own secret instead; those just expire.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { eq } from 'drizzle-orm';
+import { LIVE_SECRET } from '$app/env/private';
 import { db } from '#lib/server/db/index.js';
 import { user as userTable } from '#lib/server/db/schema.js';
 
@@ -47,7 +49,9 @@ async function signingKey(ownerId: string): Promise<string | null> {
 		.from(userTable)
 		.where(eq(userTable.id, ownerId))
 		.limit(1);
-	return row?.apiKey ? `mdpubs-embed:${row.apiKey}` : null;
+	if (!row) return null;
+	if (row.apiKey) return `mdpubs-embed:${row.apiKey}`;
+	return LIVE_SECRET ? `mdpubs-embed-owner:${ownerId}:${LIVE_SECRET}` : null;
 }
 
 const sign = (key: string, payload: string) =>
@@ -60,7 +64,7 @@ export type EmbedRequest = {
 	ttl?: unknown;
 };
 
-/** A token for `publicId`, owned by `ownerId`. Null when the owner has no API key to sign with. */
+/** A token for `publicId`, owned by `ownerId`, or why there can't be one. */
 export async function mintEmbedToken(
 	publicId: string,
 	ownerId: string,
@@ -77,7 +81,7 @@ export async function mintEmbedToken(
 			? Math.min(Math.floor(input.ttl), MAX_TTL)
 			: DEFAULT_TTL;
 	const key = await signingKey(ownerId);
-	if (!key) return { error: 'The owner of this note has no API key to sign with.' };
+	if (!key) return { error: 'Embedding is not set up on this server.' };
 	const grant: EmbedGrant = {
 		n: publicId,
 		o: ownerId,

@@ -3,7 +3,8 @@
  *
  *   GET   every block, with its content
  *   POST  render a draft without saving it: { content, params? } -> { html }.
- *         The Blocks page uses this for its live preview.
+ *         The Blocks page uses this for its live preview. With { css: true } the
+ *         content is a stylesheet, checked instead -> { dropped }.
  *
  * A block is reusable markdown/HTML that any note filed under the company
  * pulls in with `<!-- mdpubs-block: <name> -->` (see src/lib/server/blocks.ts).
@@ -12,6 +13,8 @@
 import { type RequestEvent } from '@sveltejs/kit';
 import { listBlocks, MAX_BLOCK_BYTES } from '#lib/server/org-blocks.js';
 import { NoteService } from '#lib/server/api/services/note.js';
+import { cleanDocCss } from '#lib/server/doc-css.js';
+import { publicUrl } from '#lib/server/storage.js';
 import { blockCaller, json } from './shared.js';
 
 const noteService = new NoteService();
@@ -28,9 +31,11 @@ export async function POST(event: RequestEvent): Promise<Response> {
 	const input = (await event.request.json().catch(() => null)) as {
 		content?: unknown;
 		params?: unknown;
+		css?: unknown;
 	} | null;
 	const content = typeof input?.content === 'string' ? input.content : '';
 	if (content.length > MAX_BLOCK_BYTES) return json({ error: 'Too long.' }, 400);
+	if (input?.css === true) return json({ dropped: cleanDocCss(content, publicUrl('')).dropped });
 	const params =
 		input?.params && typeof input.params === 'object'
 			? Object.entries(input.params as Record<string, unknown>)

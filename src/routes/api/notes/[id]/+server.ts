@@ -121,13 +121,13 @@ export async function GET(event: RequestEvent): Promise<Response> {
 					orgId: mainNote.orgId,
 					content: noteVersion.content
 				});
-				const { frontmatter, markdownBody, html } = noteService.parseMarkdownContent(
+				const { frontmatter, markdownBody, html, css } = noteService.parseMarkdownContent(
 					noteVersion.content || '',
 					mainNote.imageMap,
 					{ blocks, showMissing: manages, internal }
 				);
 				if (only === 'frontmatter') return json(frontmatter);
-				return json({ ...noteVersion, frontmatter, markdownBody, html });
+				return json({ ...noteVersion, frontmatter, markdownBody, html, css });
 			}
 			return json(noteVersion);
 		}
@@ -160,13 +160,13 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			(note.fileExtension === '' || noteService.isMarkdownFile(note.fileExtension || undefined))
 		) {
 			const blocks = only === 'frontmatter' ? undefined : await loadNoteBlocks(note);
-			const { frontmatter, markdownBody, html, toc } = noteService.parseMarkdownContent(
+			const { frontmatter, markdownBody, html, toc, css } = noteService.parseMarkdownContent(
 				note.content || '',
 				note.imageMap,
 				{ blocks, showMissing: manages, internal }
 			);
 			if (only === 'frontmatter') return respond(json(frontmatter));
-			return respond(json({ ...note, frontmatter, markdownBody, toc, html }));
+			return respond(json({ ...note, frontmatter, markdownBody, toc, html, css }));
 		}
 		return respond(json(note));
 	} catch (error) {

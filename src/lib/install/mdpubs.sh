@@ -12,6 +12,8 @@
 #   mdpubs blocks COMPANY              the company's reusable blocks, as JSON
 #   mdpubs blocks COMPANY NAME         one block's content
 #   mdpubs blocks COMPANY NAME --save FILE [--describe TEXT]   create or update
+#   mdpubs fonts COMPANY               the company's fonts, as JSON
+#   mdpubs fonts COMPANY --add FILE.woff2   upload one; prints its @font-face
 #   mdpubs update           get the latest CLI and skill
 #   mdpubs whatsnew [--full|--all|--check]  mdpubs updates since you last looked
 #   mdpubs logout           forget this machine's token
@@ -337,7 +339,29 @@ cmd_blocks() {
 	res=$(printf '%s}' "$json" | request -X PUT -H 'content-type: application/json' --data-binary @- \
 		"$ORIGIN/api/orgs/$company/blocks/$name")
 	version=$(printf '%s' "$res" | sed -n 's/.*"version":\([0-9]*\).*/\1/p')
-	echo "Saved block $name (version $version). Use it with: <!-- mdpubs-block: $name -->"
+	case "$name" in
+	*-css)
+		echo "Saved stylesheet $name (version $version). Use it in the frontmatter with: mdpubs-style: ${name%-css}"
+		case "$res" in *'"dropped":[]'*) ;; *'"dropped":'*)
+			echo "These parts won't apply:"
+			printf '%s\n' "$res" | sed 's/.*"dropped":\[\(.*\)\].*/\1/; s/","/"\
+"/g' | sed 's/^"/  /; s/"$//; s/\\"/"/g' ;;
+		esac ;;
+	*) echo "Saved block $name (version $version). Use it with: <!-- mdpubs-block: $name -->" ;;
+	esac
+}
+
+# Company fonts, for the company's stylesheets.
+cmd_fonts() {
+	usage="usage: mdpubs fonts COMPANY [--add FILE.woff2]"
+	[ -n "${1:-}" ] || die "$usage"
+	require_auth
+	if [ -z "${2:-}" ]; then
+		request "$ORIGIN/api/orgs/$1/fonts"
+		return
+	fi
+	[ "$2" = --add ] && [ -n "${3:-}" ] && [ -f "$3" ] || die "$usage"
+	request -X POST -F "file=@\"$3\"" "$ORIGIN/api/orgs/$1/fonts?format=css"
 }
 
 # Same files the installer fetches, without logging in again.
@@ -422,7 +446,8 @@ case "${1:-}" in
 	resolve) shift; cmd_resolve "$@" ;;
 	companies) require_auth; request "$ORIGIN/api/orgs" ;;
 	blocks) shift; cmd_blocks "$@" ;;
+	fonts) shift; cmd_fonts "$@" ;;
 	update) cmd_update ;;
 	whatsnew) shift; cmd_whatsnew "$@" ;;
-	*) sed -n '2,18s/^# \{0,1\}//p' "$0"; exit 1 ;;
+	*) sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac

@@ -26,6 +26,26 @@ function edgeCache(): Cache | null {
 	}
 }
 
+/**
+ * Changes whenever one of the company's blocks (or stylesheets) is saved or
+ * deleted, since that changes how its notes render. Null when the read failed.
+ */
+export async function blockStamp(orgId: string | null): Promise<string | null> {
+	if (!orgId) return '';
+	const b = await db
+		.select({
+			n: sql<number>`count(*)`,
+			saves: sql<number>`coalesce(sum(${orgBlock.version}), 0)`,
+			gone: sql<number>`count(${orgBlock.deletedAt})`
+		})
+		.from(orgBlock)
+		.where(eq(orgBlock.orgId, orgId))
+		.then(([r]) => r)
+		.catch(() => null);
+	if (!b) return null;
+	return b.n ? `-b${b.n}.${b.saves}.${b.gone}` : '';
+}
+
 /** The cache key for this public note as it is now, or null when it must not be cached. */
 export async function noteCacheKey(publicId: string, url: URL): Promise<Request | null> {
 	if (!edgeCache()) return null;
@@ -46,18 +66,9 @@ export async function noteCacheKey(publicId: string, url: URL): Promise<Request 
 	// A company note may pull in company blocks: a block edit must show too.
 	if (row.orgId) {
 		// On a failed read, skip the cache rather than serve a stale render.
-		const b = await db
-			.select({
-				n: sql<number>`count(*)`,
-				saves: sql<number>`coalesce(sum(${orgBlock.version}), 0)`,
-				gone: sql<number>`count(${orgBlock.deletedAt})`
-			})
-			.from(orgBlock)
-			.where(eq(orgBlock.orgId, row.orgId))
-			.then(([r]) => r)
-			.catch(() => null);
-		if (!b) return null;
-		if (b.n) stamp += `-b${b.n}.${b.saves}.${b.gone}`;
+		const b = await blockStamp(row.orgId);
+		if (b === null) return null;
+		stamp += b;
 	}
 	return new Request(
 		`https://mdpubs.com/__note-cache/${encodeURIComponent(publicId)}/${stamp}?${shape}`

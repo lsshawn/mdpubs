@@ -66,7 +66,7 @@ export async function POST(event: RequestEvent): Promise<Response> {
 			orgId: existing.orgId,
 			content: validation.data.content
 		});
-		const { frontmatter, html, toc } = noteService.parseMarkdownContent(
+		const { frontmatter, html, toc, css } = noteService.parseMarkdownContent(
 			validation.data.content,
 			existing.imageMap,
 			// Only the author previews: they see their internal sections marked.
@@ -76,7 +76,8 @@ export async function POST(event: RequestEvent): Promise<Response> {
 		return Response.json({
 			html: parseCustomComponentsInHtml(html, { apiUrl: config.apiUrl }),
 			frontmatter,
-			toc
+			toc,
+			css
 		});
 	} catch (error) {
 		if (error instanceof NotFoundError || error instanceof NoteNotOwnedError) {

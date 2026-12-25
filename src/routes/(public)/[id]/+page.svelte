@@ -14,7 +14,7 @@
 	import { fade } from 'svelte/transition';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { PageData } from './$types';
-	import { NOTE_PROSE } from '#lib/helpers/note-prose.js';
+	import { isRaw, noteClass } from '#lib/helpers/note-prose.js';
 	import DiffView from '#lib/components/DiffView.svelte';
 	import LinearProgress from '#lib/components/LinearProgress.svelte';
 	import SignPanel from '#lib/components/SignPanel.svelte';
@@ -144,6 +144,7 @@
 	// The top of the page from the frontmatter: a letterhead and the header style.
 	const letterhead = $derived(letterheadFrom(note?.frontmatter));
 	const mediumHeader = $derived(mediumHeaderFrom(note?.frontmatter));
+	const raw = $derived(isRaw(note?.frontmatter));
 	// Running header, footer and page numbers on paper (mdpubs-print).
 	const printPageStyle = $derived(
 		`<style data-print-page>${printPageCss(printPageFrom(note?.frontmatter))}</style>`
@@ -694,6 +695,10 @@
 	<title>{data.meta.title} | MdPubs</title>
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -- built by printPageCss, every string escaped -->
 	{@html printPageStyle}
+	{#if note?.css}
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -- cleaned and scoped by cleanDocCss -->
+		{@html `<style data-doc-css>${note.css}</style>`}
+	{/if}
 	<meta name="description" content={data.meta.description} />
 
 	<!-- Search engine indexing control -->
@@ -1094,10 +1099,11 @@
 						     right whenever there is room, whether comments are showing or
 						     hidden, so toggling them never moves the text. -->
 						<div
-							class="mx-auto max-w-4xl px-6 py-6 lg:py-12 {data.comments?.enabled
+							class="mx-auto max-w-4xl {raw ? '' : 'px-6 py-6 lg:py-12'} {data.comments?.enabled
 								? '@min-[60rem]:max-w-[74rem] @min-[60rem]:pr-[19.5rem]'
 								: ''} print:max-w-none print:pr-0"
 							data-comments-zone
+							data-raw={raw ? '' : undefined}
 						>
 							{#if letterhead}
 								<Letterhead lh={letterhead} />
@@ -1154,7 +1160,7 @@
 							{/if}
 
 							<!-- Paper-only table of contents: on screen it lives in the sidebar. -->
-							{#if note?.toc?.length > 0 && !hasOwnContents}
+							{#if note?.toc?.length > 0 && !hasOwnContents && !raw}
 								<nav class="print-toc hidden print:block" data-print-part="toc">
 									<div class="print-toc-title">Contents</div>
 									{@render printTocList(note.toc as TocItem[])}
@@ -1165,7 +1171,9 @@
 							     relative box is what the comments layer is drawn over. -->
 							<div class="relative">
 								<article
-									class="{NOTE_PROSE} min-h-[80vh] overflow-x-hidden"
+									class="{noteClass(note?.frontmatter)} min-h-[80vh] {raw
+										? ''
+										: 'overflow-x-hidden'}"
 									bind:this={articleElement}
 								>
 									<!-- eslint-disable-next-line svelte/no-at-html-tags -->
@@ -1194,8 +1202,9 @@
 									{/if}
 									<PrintMenu
 										bind:settings={printSettings}
-										hasToc={note?.toc?.length > 0 && !hasOwnContents}
+										hasToc={note?.toc?.length > 0 && !hasOwnContents && !raw}
 										pdfUrl={note?.publicId ? `/api/pdf/${note.publicId}` : null}
+										embedToken={data.embed?.token}
 										{hasFootnotes}
 									/>
 									{#if data.history || signAudit}
@@ -1342,8 +1351,8 @@
 		   set per note in the head (printPageCss, mdpubs-print). */
 
 		/* 16px is a screen size. Everything in .prose is in rem or em, so this
-		   scales the whole document down to paper type. */
-		:global(html) {
+		   scales the whole document down to paper type. A raw document sets its own. */
+		:global(html:not(:has([data-raw]))) {
 			font-size: 12.5px !important;
 		}
 

@@ -150,9 +150,54 @@ mdpubs-company: cgpt
   asks, or when the same section is being copied into a third document; ask
   first in that case.
 - Block HTML is cleaned like any document: no scripts, `<style>` tags or
-  forms. Inline `style=""` works. Keep the HTML free of blank lines, or
-  markdown breaks it up. Images need a full `https://` URL.
+  forms. Inline `style=""` works, but for more than a few styles use a
+  stylesheet (below). Keep the HTML free of blank lines, or markdown breaks
+  it up. Images need a full `https://` URL.
 - The user can also see and edit blocks at `__ORIGIN__/orgs` under Blocks.
+
+### A company's own look: stylesheet, fonts, raw notes
+
+For a designed document (a report, a brochure), write plain HTML with class
+names and keep the CSS in one company stylesheet.
+
+- A stylesheet is a block whose name ends in `-css`. Save `report.css` with
+  `mdpubs blocks SLUG report-css --save report.css`, then put
+  `mdpubs-style: report` in the frontmatter (up to 3: `[brand, report]`).
+  Changing it restyles every unsigned document that uses it, so ask first.
+- The CSS only reaches the document, never the page around it. `:root`, `html`
+  and `body` mean the document. `@media`, `@supports`, `@container`,
+  `@font-face` and `@page` work. Removed, and listed when you save:
+  `@import`, `@keyframes`, `position: fixed` and `sticky`, and any `url()`
+  that isn't a file on mdpubs.
+- Start every class with a short prefix (`acme-card`, not `card`). Plain names
+  like `card`, `hero`, `table` and `progress` also belong to mdpubs' own styles.
+- Fonts: `mdpubs fonts SLUG --add brand.woff2` uploads a font (WOFF2, up to
+  1 MB) and prints the `@font-face` rule to paste into the stylesheet.
+  `mdpubs fonts SLUG` lists them. The PDF uses them too. Without an uploaded
+  font, the PDF falls back to Liberation.
+- `mdpubs-raw: true` turns off mdpubs' own styling of headings, tables, images
+  and margins, so the document looks the way your CSS says. Add a phone
+  layout with `@media (max-width: 700px)`; nothing does it for you.
+- Paper: `mdpubs-print:` with `margin: 0` lets pages run to the edge.
+  `margin: 16mm 0 18mm` keeps room for `header`, `footer` and `page-numbers`.
+  To mix both, keep the side margins 0, pad the text yourself, and give the
+  full pages a named page:
+
+  ```css
+  @page bleed {
+  	margin: 0;
+  	@top-left {
+  		content: none;
+  	}
+  	@bottom-right {
+  		content: none;
+  	}
+  }
+  .cover {
+  	page: bleed;
+  	height: 297mm;
+  }
+  ```
 
 ## 2. Pull, then publish
 

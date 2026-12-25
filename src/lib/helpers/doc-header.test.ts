@@ -112,7 +112,8 @@ test('print page: header, footer, page numbers and a cover', async () => {
 		footer: null,
 		pageNumbers: '{page} of {pages}',
 		cover: false,
-		coverBackground: null
+		coverBackground: null,
+		margin: null
 	});
 	const p = printPageFrom({
 		'mdpubs-print': {
@@ -134,8 +135,24 @@ test('print page: header, footer, page numbers and a cover', async () => {
 test('print page text cannot break out of the style', async () => {
 	const { printPageFrom, printPageCss } = await import('./doc-header.ts');
 	const css = printPageCss(
-		printPageFrom({ 'mdpubs-print': { header: 'a"}</style><script>x</script>\\', 'page-numbers': false } })
+		printPageFrom({
+			'mdpubs-print': { header: 'a"}</style><script>x</script>\\', 'page-numbers': false }
+		})
 	);
 	assert.doesNotMatch(css, /<|>|"\}/);
 	assert.equal(css.split('"').length, 3);
+});
+
+test('print margin: checked, and the running lines only where they fit', async () => {
+	const { printPageFrom, printPageCss } = await import('./doc-header.ts');
+	const css = (margin: unknown) =>
+		printPageCss(printPageFrom({ 'mdpubs-print': { header: 'H', footer: 'F', margin } }));
+	assert.match(css(undefined), /@page\{margin:16mm 16mm 18mm;/);
+	assert.match(css(0), /@page\{margin:0;/);
+	assert.doesNotMatch(css(0), /content:"[HF]"/);
+	assert.match(css('16mm 0 18mm'), /@top-left\{content:"H"[^}]*;padding-left:16mm\}/);
+	assert.match(css('0 0 10mm'), /content:"F"/);
+	assert.doesNotMatch(css('0 0 10mm'), /content:"H"/);
+	for (const bad of ['10', '-5mm', '100mm', '1mm 2mm 3mm 4mm 5mm', '0;}</style>', 'calc(1mm)', {}])
+		assert.match(css(bad), /@page\{margin:16mm 16mm 18mm;/, String(bad));
 });

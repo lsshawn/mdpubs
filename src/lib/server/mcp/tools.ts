@@ -94,6 +94,7 @@ Rules:
 - Write for a phone: short paragraphs, small tables.
 - Once anyone signs, the document locks and can't be edited. Get the wording right before the user sends the link.
 - Company documents (mdpubs-company: SLUG in the frontmatter) can pull in the company's reusable blocks, such as a letterhead or standard terms, with a line of its own: <!-- mdpubs-block: letterhead -->. Call list_blocks first and use a block wherever one fits instead of retyping it.
+- Company look: a block whose name ends in -css is a stylesheet. mdpubs-style: report uses the block report-css. Write HTML with prefixed class names (acme-card, not card, which clashes with the page's own) and leave out <style> tags, which are removed. mdpubs-raw: true turns off the page's own styling of headings, tables and images. mdpubs-print with margin: 0 prints to the paper's edge.
 - Text only the company should see (costs, margins, notes to the team) goes between a line <!-- mdpubs-internal --> and a line <!-- /mdpubs-internal -->. The author and company members see it marked; guests, signers and the public never get it.`;
 
 /** How to write a form. Sent in the publish_form tool. */

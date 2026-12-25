@@ -44,7 +44,8 @@ export default defineConfig({
 			// HTML pubs may only be framed by these origins (embeds, the html view).
 			PUBLIC_UI_ORIGIN: BASE_URL,
 			LIVE_URL: process.env.LIVE_E2E ? 'ws://127.0.0.1:8788' : '',
-			LIVE_SECRET: process.env.LIVE_E2E ? 'e2e-live-secret' : ''
+			// Also signs embed links for an owner with no API key.
+			LIVE_SECRET: 'e2e-live-secret'
 		}
 	}
 });

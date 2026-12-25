@@ -24,7 +24,13 @@ import {
 	NoteLockedError
 } from '../db';
 import type { Note, NoteVersion } from '#lib/server/db/schema.js';
-import { uploadFile, deleteFiles, deleteFolder, normalizeImageMap } from '#lib/server/storage.js';
+import {
+	uploadFile,
+	deleteFiles,
+	deleteFolder,
+	normalizeImageMap,
+	publicUrl
+} from '#lib/server/storage.js';
 import type { R2Bucket } from '@cloudflare/workers-types';
 import { config } from '../config';
 import { BadRequestError } from '../http';
@@ -36,6 +42,7 @@ import { isSheet, withComputedValues } from '#lib/sheet/markdown.js';
 import matter from 'gray-matter';
 import { marked } from 'marked';
 import { sanitizeNoteHtml } from '#lib/server/sanitize.js';
+import { cleanDocCss, styleBlockNames, textBlocks } from '#lib/server/doc-css.js';
 import { planBlocks } from '#lib/helpers/block-markers.js';
 import markedMath from '#lib/server/marked-math.js';
 import markedFootnote from 'marked-footnote';
@@ -903,6 +910,8 @@ export class NoteService {
 		markdownBody: string;
 		html: string;
 		toc: TocItem[];
+		/** The company stylesheet (`mdpubs-style`), cleaned and scoped; '' without one. */
+		css: string;
 	} {
 		// A sheet note keeps `=SUM(...)` in its file; readers see the values.
 		if (isSheet(content)) content = withComputedValues(content);
@@ -1081,16 +1090,21 @@ export class NoteService {
 			sanitizeNoteHtml(marked(md, { renderer, gfm: true, breaks: true }) as string);
 		// Company blocks (<!-- mdpubs-block: name -->): each renders through the
 		// same pass, then lands where its marker was. See src/lib/server/blocks.ts.
-		const blocks = planBlocks(markdownToRender, options.blocks ?? new Map(), render, {
+		const blocks = planBlocks(markdownToRender, textBlocks(options.blocks), render, {
 			showMissing: options.showMissing
 		});
 		const html = blocks.swap(render(blocks.markdown));
+		const css = styleBlockNames(parsed.data)
+			.map((name) => cleanDocCss(options.blocks?.get(name) ?? '', publicUrl('')).css)
+			.filter(Boolean)
+			.join('\n');
 
 		return {
 			frontmatter: parsed.data,
 			markdownBody: parsed.content,
 			html,
-			toc
+			toc,
+			css
 		};
 	}
 

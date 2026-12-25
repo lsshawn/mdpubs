@@ -39,7 +39,13 @@
 		return b.content !== content || b.description !== description;
 	});
 
-	let marker = $derived(`<!-- mdpubs-block: ${(isNew ? name : selected) || 'name'} -->`);
+	// A block named *-css is a stylesheet: notes ask for it in their frontmatter.
+	let blockName = $derived((isNew ? name : selected) || 'name');
+	let isCss = $derived(blockName.endsWith('-css'));
+	let dropped = $state<string[]>([]);
+	let marker = $derived(
+		isCss ? `mdpubs-style: ${blockName.slice(0, -4)}` : `<!-- mdpubs-block: ${blockName} -->`
+	);
 	let slots = $derived([
 		...new Set([...content.matchAll(/\{\{\s*([a-zA-Z0-9_-]+)/g)].map((m) => m[1]))
 	]);
@@ -73,15 +79,19 @@
 		clearTimeout(previewTimer);
 		previewTimer = setTimeout(async () => {
 			if (!content.trim()) {
+				dropped = [];
 				previewHtml = '';
 				return;
 			}
 			const res = await fetch(api(), {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ content })
+				body: JSON.stringify({ content, css: isCss })
 			});
-			if (res.ok) previewHtml = (await res.json()).html;
+			if (!res.ok) return;
+			const r = await res.json();
+			previewHtml = r.html ?? '';
+			dropped = r.dropped ?? [];
 		}, 250);
 	}
 
@@ -192,6 +202,7 @@
 						<input
 							class="input input-bordered"
 							bind:value={name}
+							oninput={renderPreview}
 							placeholder="payment-terms"
 							pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
 							required
@@ -212,9 +223,9 @@
 			</div>
 
 			<div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
-				<span class="text-base-content/60">Use it with</span>
+				<span class="text-base-content/60">{isCss ? 'Use it in the frontmatter with' : 'Use it with'}</span>
 				<code class="rounded bg-base-200 px-2 py-1 select-all">{marker}</code>
-				{#if slots.length}
+				{#if slots.length && !isCss}
 					<span class="text-base-content/60">
 						Parameters: {slots.map((s) => `${s}="…"`).join(' ')}
 					</span>
@@ -223,7 +234,7 @@
 
 			<div class="mt-3 grid gap-4 xl:grid-cols-2">
 				<label class="flex flex-col gap-1">
-					<span class="text-sm font-medium">Markdown or HTML</span>
+					<span class="text-sm font-medium">{isCss ? 'CSS' : 'Markdown or HTML'}</span>
 					<textarea
 						class="textarea textarea-bordered min-h-[28rem] font-mono text-xs leading-relaxed"
 						bind:value={content}
@@ -232,16 +243,30 @@
 						placeholder={'<div style="border-left:4px solid #00C853;padding:12px">\n  **{{title|Note}}**: {{text}}\n</div>'}
 					></textarea>
 					<span class="text-xs text-base-content/50">
+						{#if isCss}
+							Applies only inside the document. Images and fonts must be hosted on mdpubs.
+						{:else}
 						<code>{'{{name}}'}</code> or <code>{'{{name|default}}'}</code> is filled from the marker's
-						parameters, as plain text. Scripts and styles are removed, same as in a note.
+						parameters, as plain text. Scripts and styles are removed, same as in a note. End
+							the name in <code>-css</code> to make a stylesheet.
+						{/if}
 					</span>
 				</label>
 				<div class="flex min-w-0 flex-col gap-1">
-					<span class="text-sm font-medium">Preview</span>
+					<span class="text-sm font-medium">{isCss ? 'Check' : 'Preview'}</span>
 					<div
 						class="prose min-h-[28rem] max-w-none overflow-auto rounded-lg border border-base-300 bg-base-100 p-6"
 					>
-						{#if previewHtml}
+						{#if isCss}
+							{#if dropped.length}
+								<p>These parts won't apply:</p>
+								<ul>
+									{#each dropped as d, i (i)}<li><code>{d}</code></li>{/each}
+								</ul>
+							{:else}
+								<p class="text-base-content/60">Every rule applies.</p>
+							{/if}
+						{:else if previewHtml}
 							<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized server-side -->
 							{@html previewHtml}
 						{:else}

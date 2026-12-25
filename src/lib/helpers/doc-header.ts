@@ -165,6 +165,7 @@ export function readingMinutes(html: string): number {
  *   page-numbers: "Page {page} of {pages}"   # bottom right; false hides them
  *   cover: true                              # page 1 has none of these
  *   cover-background: "#23452F"             # page 1 in this colour, edge to edge
+ *   margin: 0                                # or "20mm", "16mm 0 18mm" (as in CSS)
  * ```
  */
 export interface PrintPage {
@@ -174,6 +175,25 @@ export interface PrintPage {
 	pageNumbers: string | null;
 	cover: boolean;
 	coverBackground: string | null;
+	/** The page margin as CSS, or null for the default. */
+	margin: string | null;
+}
+
+const MARGIN = '16mm 16mm 18mm';
+const MM: Record<string, number> = { mm: 1, cm: 10, in: 25.4, pt: 25.4 / 72, px: 25.4 / 96 };
+
+/** One to four lengths, each 0 to 60mm. Anything else is ignored. */
+function pageMargin(v: unknown): string | null {
+	const parts = text(v)?.toLowerCase().split(/\s+/) ?? [];
+	if (parts.length < 1 || parts.length > 4) return null;
+	return parts.every((p) => sideMm(p) !== null) ? parts.join(' ') : null;
+}
+
+function sideMm(p: string): number | null {
+	const m = p.match(/^(\d{1,3}(?:\.\d{1,3})?)(mm|cm|in|pt|px)?$/);
+	if (!m || (!m[2] && Number(m[1]) !== 0)) return null;
+	const mm = Number(m[1]) * (m[2] ? MM[m[2]] : 0);
+	return mm <= 60 ? mm : null;
 }
 
 export const DEFAULT_PAGE_NUMBERS = '{page} of {pages}';
@@ -189,7 +209,8 @@ export function printPageFrom(fm: Frontmatter): PrintPage {
 		pageNumbers:
 			numbers === false || numbers === 'false' ? null : (short(numbers) ?? DEFAULT_PAGE_NUMBERS),
 		cover: flag(p.cover, false),
-		coverBackground: safeColor(p['cover-background'])
+		coverBackground: safeColor(p['cover-background']),
+		margin: pageMargin(p.margin)
 	};
 }
 
@@ -216,8 +237,19 @@ function marginContent(s: string): string {
  * page out at page 1's width), so cover-background paints the sheet instead.
  */
 export function printPageCss(p: PrintPage): string {
-	const box = (where: string, s: string | null) =>
-		s ? `@${where}{content:${marginContent(s)};font:8pt sans-serif;color:#777}` : '';
+	const margin = p.margin ?? MARGIN;
+	const sides = margin.split(' ').map((v) => sideMm(v) ?? 0);
+	const top = sides[0];
+	const right = sides[1] ?? top;
+	const room = { top, bottom: sides[2] ?? top, right, left: sides[3] ?? right };
+	const box = (where: string, s: string | null) => {
+		const [edge, side] = where.split('-') as ['top' | 'bottom', 'left' | 'right'];
+		// The header and footer are drawn in the margin: no margin, no room.
+		if (!s || room[edge] < 5) return '';
+		// Pages that run to the paper's edge still keep these lines off it.
+		const inset = room[side] < 8 ? `;padding-${side}:16mm` : '';
+		return `@${where}{content:${marginContent(s)};font:8pt sans-serif;color:#777${inset}}`;
+	};
 	const boxes =
 		box('top-left', p.header) +
 		box('top-right', p.headerRight) +
@@ -231,7 +263,7 @@ export function printPageCss(p: PrintPage): string {
 	// coloured block alone would leave a seam where it meets the margin.
 	const sheet = p.cover && p.coverBackground;
 	return (
-		`@media print{@page{margin:16mm 16mm 18mm;${sheet ? 'background:#fff;' : ''}${boxes || '@bottom-right{content:none}'}}` +
+		`@media print{@page{margin:${margin};${sheet ? 'background:#fff;' : ''}${boxes || '@bottom-right{content:none}'}}` +
 		(sheet ? 'html:root,html body{background:transparent!important}' : '') +
 		(p.cover
 			? `@page:first{${p.coverBackground ? `background:${p.coverBackground};` : ''}${none}}`

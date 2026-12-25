@@ -30,6 +30,7 @@ export default defineConfig({
 		host: true,
 		// SvelteKit/Vite rejects requests whose Host header isn't localhost; allow
 		// the Tailscale hostname so beelink:5173 isn't blocked as an invalid host.
-		allowedHosts: ['beelink']
+		// E2E also asks for the asset host by name, to test its headers.
+		allowedHosts: ['beelink', ...(process.env.E2E_LOCAL_BINDINGS ? ['img.mdpubs.com'] : [])]
 	}
 });
