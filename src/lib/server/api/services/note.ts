@@ -1093,7 +1093,7 @@ export class NoteService {
 		// same pass, then lands where its marker was. See src/lib/server/blocks.ts.
 		// A block's own internal sections follow the same rule as the note's.
 		const blockMap = new Map(
-			[...(textBlocks(options.blocks))].map(([name, md]) => [
+			[...textBlocks(options.blocks)].map(([name, md]) => [
 				name,
 				showsInternal ? showInternal(md) : hideInternal(md)
 			])
