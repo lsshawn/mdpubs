@@ -1,3 +1,4 @@
+import { isLocalPath } from '#lib/helpers/local-path.js';
 import { google } from '#lib/server/oauth.js';
 import { generateCodeVerifier, generateState } from 'arctic';
 
@@ -26,7 +27,7 @@ export function GET(event: RequestEvent): Response {
 	// Carry the post-login destination across the OAuth round-trip, as GitHub's
 	// login does. Only same-site absolute paths are stored.
 	const redirectTo = event.url.searchParams.get('redirectTo');
-	if (redirectTo && redirectTo.startsWith('/') && !redirectTo.startsWith('//')) {
+	if (isLocalPath(redirectTo)) {
 		event.cookies.set('google_oauth_redirect', redirectTo, {
 			httpOnly: true,
 			maxAge: 60 * 10,

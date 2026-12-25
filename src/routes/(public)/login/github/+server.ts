@@ -1,3 +1,4 @@
+import { isLocalPath } from '#lib/helpers/local-path.js';
 import { github } from '#lib/server/oauth.js';
 import { generateState } from 'arctic';
 
@@ -19,7 +20,7 @@ export async function GET(event: RequestEvent): Promise<Response> {
 	// same-site absolute paths are stored; anything else falls through to the
 	// callback's `/account` default.
 	const redirectTo = event.url.searchParams.get('redirectTo');
-	if (redirectTo && redirectTo.startsWith('/') && !redirectTo.startsWith('//')) {
+	if (isLocalPath(redirectTo)) {
 		event.cookies.set('github_oauth_redirect', redirectTo, {
 			httpOnly: true,
 			maxAge: 60 * 10,

@@ -672,11 +672,12 @@ export const actions: Actions = {
 			}
 		}
 
-		if (destOrgId === null) {
-			if (!isAuthor) {
-				return fail(403, { message: 'Only the note’s author can move it to Personal.' });
-			}
-		} else if (!(await getOrgRole(destOrgId, locals.user.id))) {
+		// Only the author moves a note between companies (as updateNote rules): a
+		// colleague could otherwise carry a shared note into a company they run.
+		if (!isAuthor && destOrgId !== target.orgId) {
+			return fail(403, { message: 'Only the note’s author can move it.' });
+		}
+		if (destOrgId !== null && !(await getOrgRole(destOrgId, locals.user.id))) {
 			return fail(403, { message: 'You are not a member of that company.' });
 		}
 
@@ -800,8 +801,8 @@ export const actions: Actions = {
 				skipped++;
 				continue;
 			}
-			// Only the author may pull a note out into Personal.
-			if (destOrgId === null && !isAuthor) {
+			// Only the author moves a note between companies.
+			if (!isAuthor && destOrgId !== target.orgId) {
 				skipped++;
 				continue;
 			}

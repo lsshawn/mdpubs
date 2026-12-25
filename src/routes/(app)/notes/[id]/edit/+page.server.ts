@@ -16,6 +16,8 @@
  * NoteService.updateNote), so a save would 409. The editor renders read-only
  * up front rather than letting someone type into a doc that will reject them.
  */
+import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
+import { managesNote } from '#lib/server/guests.js';
 import { backlinks } from '#lib/server/activity.js';
 import { openSuggestions } from '#lib/server/linked-sync.js';
 import { error, redirect } from '@sveltejs/kit';
@@ -81,7 +83,10 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		note: {
 			publicId: row.publicId,
 			title: row.title,
-			content: (insider ? row.content : hideInternal(row.content)) ?? '',
+			// Readers who aren't managers get guest emails hashed, as the API does.
+			content: (await managesNote(row.publicId, locals.user.id))
+				? (row.content ?? '')
+				: maskGuests(insider ? (row.content ?? '') : hideInternal(row.content ?? '')),
 			fileExtension: row.fileExtension,
 			version: row.version,
 			isPrivate: row.isPrivate,

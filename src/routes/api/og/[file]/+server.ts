@@ -12,9 +12,12 @@ import { isCustomDomainHost } from '#lib/server/host.js';
 import type { RequestHandler } from './$types';
 
 async function noteTitle(id: string, fetch: typeof globalThis.fetch): Promise<string | null> {
+	// Anonymous on purpose: the card is cached for everyone, so it must never be
+	// drawn from what a signed-in reader (member, guest) is allowed to see.
+	const anon = { credentials: 'omit' as const };
 	const [noteRes, fmRes] = await Promise.all([
-		fetch(`${config.apiUrl}/notes/${id}`),
-		fetch(`${config.apiUrl}/notes/${id}?only=frontmatter`)
+		fetch(`${config.apiUrl}/notes/${id}`, anon),
+		fetch(`${config.apiUrl}/notes/${id}?only=frontmatter`, anon)
 	]);
 	if (!noteRes.ok) return null;
 	const note = await noteRes.json();

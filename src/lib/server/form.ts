@@ -9,6 +9,7 @@
  * Who may read answers: the people who manage the note, which is its author and
  * the owners and admins of its company (canManageNote).
  */
+import { hideInternal } from '#lib/helpers/internal.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, like, or, sql, type SQL } from 'drizzle-orm';
 import { env } from 'cloudflare:workers';
@@ -56,7 +57,9 @@ export async function loadFormNote(publicId: string) {
 }
 export type FormNote = NonNullable<Awaited<ReturnType<typeof loadFormNote>>>;
 
-export const formOf = (note: FormNote): FormDef => parseForm(note.content ?? '');
+// Respondents never see the form note's internal sections (intro, help or
+// questions inside one): src/lib/helpers/internal.ts.
+export const formOf = (note: FormNote): FormDef => parseForm(hideInternal(note.content ?? ''));
 
 export async function canManageForm(note: FormNote, userId: string | undefined | null) {
 	return !!userId && (await canManageNote(note, userId));

@@ -6,7 +6,7 @@ import { type RequestEvent } from '@sveltejs/kit';
 import { requireApiAuth, isAuthError } from '#lib/server/api/auth.js';
 import { resolveNoteId } from '#lib/server/api/http.js';
 import { NoteService } from '#lib/server/api/services/note.js';
-import { NotFoundError } from '#lib/server/api/db.js';
+import { NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
 
 const noteService = new NoteService();
 
@@ -21,8 +21,11 @@ export async function POST(event: RequestEvent): Promise<Response> {
 		await noteService.restoreNote(noteId, auth.user!.id);
 		return Response.json({ message: 'Note restored successfully' });
 	} catch (error) {
-		if (error instanceof NotFoundError) {
+		if (error instanceof NotFoundError || error instanceof NoteNotOwnedError) {
 			return Response.json({ error: "Note not found or doesn't belong to you" }, { status: 404 });
+		}
+		if (error instanceof Error && error.message === 'Note is not deleted') {
+			return Response.json({ error: 'That note is not in the trash.' }, { status: 409 });
 		}
 		console.error('Error restoring note:', error);
 		return Response.json({ error: 'Failed to restore note' }, { status: 500 });

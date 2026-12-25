@@ -1,3 +1,4 @@
+import { isLocalPath } from '#lib/helpers/local-path.js';
 import { eq } from 'drizzle-orm';
 import { config } from '#lib/config.js';
 import { github } from '#lib/server/oauth.js';
@@ -27,10 +28,7 @@ export async function GET(event: RequestEvent): Promise<Response> {
 	// Destination set when login started (see /login/github). Validated there,
 	// re-validated here, then consumed.
 	const storedRedirect = event.cookies.get('github_oauth_redirect') ?? null;
-	const redirectTo =
-		storedRedirect && storedRedirect.startsWith('/') && !storedRedirect.startsWith('//')
-			? storedRedirect
-			: '/account';
+	const redirectTo = isLocalPath(storedRedirect) ? storedRedirect : '/account';
 	event.cookies.delete('github_oauth_redirect', { path: '/' });
 
 	try {

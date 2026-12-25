@@ -1,5 +1,5 @@
 import { type RequestEvent } from '@sveltejs/kit';
-import { generateOTP } from '#lib/server/otp.js';
+import { generateOTP, OtpTooSoonError } from '#lib/server/otp.js';
 import { sendEmail } from '#lib/server/email.js';
 import { config } from '#lib/config.js';
 import { serverConfig } from '#lib/server/config.js';
@@ -12,7 +12,21 @@ export async function POST({ request }: RequestEvent) {
 	const { email } = await request.json();
 	const otpConfig = serverConfig.otp;
 
-	const otpObj = await generateOTP(email);
+	if (
+		typeof email !== 'string' ||
+		!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+		email.length > 254
+	) {
+		return Response.json({ success: false, errorMessage: 'Enter a valid email.' }, { status: 400 });
+	}
+	let otpObj: Awaited<ReturnType<typeof generateOTP>>;
+	try {
+		otpObj = await generateOTP(email);
+	} catch (e) {
+		if (e instanceof OtpTooSoonError)
+			return Response.json({ success: false, errorMessage: e.message }, { status: 429 });
+		throw e;
+	}
 	// don't send email to test emails
 	if (dev && testEmails.includes(email)) {
 		return Response.json({ success: true });

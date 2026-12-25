@@ -1867,15 +1867,19 @@ test.describe('a key limited to one company', () => {
 		// One private note is the company's; the owner's other notes are personal.
 		await db.execute(`update notes set org_id = 'e2e-org' where public_id = 'e2e-embed'`);
 
-		// A plain member cannot make one; an owner can.
+		// A plain member makes keys for themselves only (5e093d5); an outsider none.
+		const asMember = { Authorization: `Bearer ${MEMBER.session}` };
 		expect(
 			(
 				await request.post('/api/orgs/e2e-co/keys', {
-					data: {},
-					headers: { Authorization: `Bearer ${MEMBER.session}` }
+					data: { email: OWNER.email },
+					headers: asMember
 				})
 			).status()
-		).toBe(404);
+		).toBe(403);
+		const own = await request.post('/api/orgs/e2e-co/keys', { data: {}, headers: asMember });
+		expect(own.status()).toBe(201);
+		expect((await own.json()).email).toBe(MEMBER.email);
 		const res = await request.post('/api/orgs/e2e-co/keys', {
 			data: { name: 'reports app' },
 			headers: asOwner

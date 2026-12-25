@@ -21,7 +21,9 @@ export async function GET(event: RequestEvent) {
 	const host = to.host.toLowerCase();
 	const org =
 		to.protocol === 'https:' && isCustomDomainHost(host) ? await getOrgByDomain(host) : null;
-	if (!org) return new Response('Unknown domain', { status: 400 });
+	// Only a domain Cloudflare has verified points at us. A pending one could be
+	// anyone's server, and the code below would land there.
+	if (!org || org.domainStatus !== 'active') return new Response('Unknown domain', { status: 400 });
 
 	const path = safePath(to.pathname + to.search);
 

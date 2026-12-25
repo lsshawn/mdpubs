@@ -68,7 +68,7 @@ const SIGNABLE = (title: string, last = false) =>
 		: `---\nmdpubs-sign: true\n${SIGNERS}title: ${title}\n---\n\nTerms.\n`;
 
 /** A free-plan user, for the note limit on restore. */
-const FREE = { id: 'e2e-list-free', session: 'e2e-list-free-session' };
+const FREE = { id: 'e2e-list-free', session: '5a016646491aa5ae27e4ca4dd938822898499e91002523aeae5988c20931c835' };
 
 async function insertNote(publicId: string, title: string, content: string, at: number) {
 	const r = await db.execute({

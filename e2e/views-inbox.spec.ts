@@ -304,3 +304,72 @@ test('Inbox: cards, comments and suggestions waiting for me, with a count', asyn
 	await expect.poll(() => content(report)).toContain('Revenue was 130 this month.');
 	await expect(link.getByLabel('1 waiting')).toBeVisible();
 });
+
+test('internal sections stay out of the company page and out of company blocks', async ({
+	page,
+	browser,
+	request
+}) => {
+	await db.execute(`delete from org_blocks where org_id = '${ORG.id}'`);
+	await db.execute({
+		sql: `insert into org_blocks (id, org_id, name, content) values ('blk-e2evi', ?, 'pricing', ?)`,
+		args: [
+			ORG.id,
+			'Price RM40,000.\n\n<!-- mdpubs-internal -->\nBLOCKSECRET cost RM24,000\n<!-- /mdpubs-internal -->'
+		]
+	});
+	const first = await publish(
+		request,
+		`${MARK} internal first`,
+		'<!-- mdpubs-internal -->\nSECRETCOST margin\n<!-- /mdpubs-internal -->\n\nThe price is RM40,000.',
+		`mdpubs-company: ${ORG.slug}\n`
+	);
+	const withBlock = await publish(
+		request,
+		`${MARK} with block`,
+		'Intro.\n\n<!-- mdpubs-block: pricing -->\n\nEnd.',
+		`mdpubs-company: ${ORG.slug}\n`
+	);
+
+	const visitor = await browser.newContext();
+	const anon = await visitor.newPage();
+	await anon.goto(`/o/${ORG.slug}`);
+	await expect(anon.getByText(`${MARK} internal first`)).toBeVisible();
+	await expect(anon.getByText('The price is RM40,000.')).toBeVisible();
+	expect(await anon.content()).not.toContain('SECRETCOST');
+
+	await anon.goto(`/${withBlock}`);
+	await expect(anon.getByText('Price RM40,000.')).toBeVisible();
+	expect(await anon.content()).not.toContain('BLOCKSECRET');
+	const api = await (await visitor.request.get(`/api/notes/${withBlock}?parse=markdown`)).text();
+	expect(api).not.toContain('BLOCKSECRET');
+	expect(await (await visitor.request.get(`/api/notes/${first}/raw`)).text()).not.toContain(
+		'SECRETCOST'
+	);
+	await visitor.close();
+
+	// The company still sees the block's internal part, marked.
+	await page.goto(`/${withBlock}`);
+	await expect(page.locator('.mdpubs-internal')).toContainText('BLOCKSECRET');
+	await db.execute(`delete from org_blocks where org_id = '${ORG.id}'`);
+});
+
+test('hill chart: a held arrow key saves where the dot stops', async ({ page, request }) => {
+	const view = await board(request);
+	const card = await publish(
+		request,
+		`${MARK} held`,
+		'x',
+		`tags: [${TAG}]\nstatus: Doing\nhill: 30\n`
+	);
+	await page.goto(`/notes/${view}/board?view=hill`);
+	await page.waitForLoadState('networkidle');
+	const dot = page.getByRole('slider', { name: `${MARK} held` });
+	await dot.focus();
+	// Like a held key: presses with no gap between them.
+	for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
+	await expect(dot).toHaveAttribute('aria-valuenow', '80');
+	await expect.poll(() => content(card)).toMatch(/^hill: 80$/m);
+	await page.waitForTimeout(800);
+	await expect(dot).toHaveAttribute('aria-valuenow', '80');
+});

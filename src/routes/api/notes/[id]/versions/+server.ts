@@ -2,6 +2,7 @@
  * /api/notes/[id]/versions — version history (optionally with diffs). Native port
  * of the old Hono `/notes/:id/versions`.
  */
+import { historyClosed, historyOpen } from '#lib/server/history.js';
 import { hideInternal } from '#lib/helpers/internal.js';
 import { seesInternal } from '#lib/server/org.js';
 import { type RequestEvent } from '@sveltejs/kit';
@@ -71,6 +72,8 @@ export async function GET(event: RequestEvent): Promise<Response> {
 	try {
 		const noteId = await resolveNoteId(event.params.id);
 		if (noteId === null) return Response.json({ error: 'Note not found' }, { status: 404 });
+		if (!(await historyOpen(event.request, event.url, event.params.id!, auth.user?.id, isAdmin)))
+			return historyClosed();
 		// An embed token that allows history reads as the owner who signed it.
 		const grant = await readEmbedGrant(embedTokenOf(event.request, event.url), event.params.id);
 		const user = grant?.h ? { id: grant.o } : auth.user;

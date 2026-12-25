@@ -11,6 +11,8 @@
  * `?sheet=` picks the tab, `?period=` the month shown, so a copied URL opens
  * the same view.
  */
+import { hideInternal } from '#lib/helpers/internal.js';
+import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { and, eq, isNull, like } from 'drizzle-orm';
 import { env } from 'cloudflare:workers';
@@ -52,7 +54,11 @@ async function formsFor(publicId: string) {
 export const load: PageServerLoad = async ({ params, locals, url }) => {
 	if (!locals.user) return redirect(302, `/login?redirectTo=${encodeURIComponent(url.pathname)}`);
 	const { row, canEdit } = await access(params.id, locals.user.id);
-	const content = row.content ?? '';
+	const raw = row.content ?? '';
+	if (!isSheet(raw)) return redirect(302, `/notes/${row.publicId}/edit`);
+	// Someone who can only read gets what the public page shows: no internal
+	// sections, guest emails hashed.
+	const content = canEdit ? raw : maskGuests(hideInternal(raw));
 	if (!isSheet(content)) return redirect(302, `/notes/${row.publicId}/edit`);
 
 	const periods = allPeriods(parseSheet(content));

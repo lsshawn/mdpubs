@@ -6,8 +6,8 @@
  * those and nothing else of theirs. Each member gets their own key, so a note
  * shows who published it.
  *
- * Any member may make a key for themselves. An owner or admin may make one for
- * another member by passing `email`. The company pays for it (see isOrgPaid),
+ * Any member may make a key for themselves. An owner (for admins and members)
+ * or an admin (for members) may make one for someone else by passing `email`. The company pays for it (see isOrgPaid),
  * so the holder needs no plan of their own, and it stops working once they
  * leave the company. The key is shown once, here; it is listed and revoked on
  * the holder's account page like any other.
@@ -57,10 +57,21 @@ export async function POST(event: RequestEvent): Promise<Response> {
 			.from(userTable)
 			.where(eq(userTable.email, email))
 			.limit(1);
-		if (!other || !(await getOrgRole(org.id, other.id))) {
+		const otherRole = other ? await getOrgRole(org.id, other.id) : null;
+		if (!other || !otherRole) {
 			return Response.json(
 				{ error: `${email} is not a member of ${org.slug}. Invite them first.` },
 				{ status: 404 }
+			);
+		}
+		// The key acts as its holder, so only someone above them may make it: an
+		// owner for admins and members, an admin for members.
+		const rank = { owner: 3, admin: 2, member: 1 } as const;
+		const mine = await getOrgRole(org.id, auth.user.id);
+		if (!mine || rank[mine] <= rank[otherRole]) {
+			return Response.json(
+				{ error: 'You can only make a key for someone with a lower role than yours.' },
+				{ status: 403 }
 			);
 		}
 		holder = other;

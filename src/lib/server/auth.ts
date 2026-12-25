@@ -6,6 +6,7 @@ import * as table from '#lib/server/db/schema.js';
 import type { Session } from '#lib/server/db/schema.js';
 import { acceptPendingInvites } from '#lib/server/org.js';
 import type { RequestEvent } from '@sveltejs/kit';
+import { isCustomDomainHost } from '#lib/server/host.js';
 
 const DAY_IN_MS = 1000 * 60 * 60 * 24;
 
@@ -17,9 +18,33 @@ function generateSessionToken(): string {
 	return token;
 }
 
-export async function createSession(userId: string): Promise<Session> {
+/**
+ * Session ids say where they work. A plain 64-hex id works on mdpubs.com and as
+ * a Bearer token. A session made on a company's custom domain is
+ * `d_<host>_<hex>` and works only on that host: whoever runs the domain (or
+ * buys it after it lapses) can read its cookies, so they must not open the
+ * member's account anywhere else. Anything else, such as a login handoff code's
+ * row (`h_…`, src/lib/server/handoff.ts), is never a session.
+ */
+const PLAIN_ID = /^[0-9a-f]{64}$/;
+export function isPlainSessionId(id: string): boolean {
+	return PLAIN_ID.test(id);
+}
+function sessionWorksOn(id: string, host: string | undefined): boolean {
+	const h = (host ?? '').toLowerCase();
+	if (h && isCustomDomainHost(h)) {
+		const prefix = `d_${h}_`;
+		return id.startsWith(prefix) && PLAIN_ID.test(id.slice(prefix.length));
+	}
+	return PLAIN_ID.test(id);
+}
+
+/** `host`: where the login happened; a custom domain gets a session bound to it. */
+export async function createSession(userId: string, host?: string): Promise<Session> {
 	const token = generateSessionToken();
-	const sessionId = encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
+	const hex = encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
+	const h = (host ?? '').toLowerCase();
+	const sessionId = h && isCustomDomainHost(h) ? `d_${h}_${hex}` : hex;
 	const expiresAt = new Date(Date.now() + DAY_IN_MS * 30);
 	const session = {
 		id: sessionId,
@@ -51,7 +76,8 @@ export async function invalidateSession(sessionId: string): Promise<void> {
 	await db.delete(table.session).where(eq(table.session.id, sessionId));
 }
 
-export async function validateSession(sessionId: string) {
+export async function validateSession(sessionId: string, host?: string) {
+	if (!sessionWorksOn(sessionId, host)) return { session: null, user: null };
 	const [result] = await db
 		.select({
 			user: {

@@ -21,7 +21,8 @@ import {
 	type NoteComment,
 	type User
 } from '#lib/server/db/schema.js';
-import { canManageNote } from '#lib/server/org.js';
+import { canEditNote, canManageNote } from '#lib/server/org.js';
+import { hasInternal, quotesInternal } from '#lib/helpers/internal.js';
 import { sha256Hex } from '#lib/server/tokens.js';
 import { cleanAnchor, type CommentAnchor } from '#lib/helpers/comment-anchor.js';
 import { nameFromEmail, swapEmailTags } from '#lib/helpers/mentions.js';
@@ -196,10 +197,21 @@ export async function getCommentsState(note: Note, viewer: Viewer): Promise<Comm
 	const editedAt = new Map(edits.map((e) => [e.commentId, new Date(e.at * 1000)]));
 
 	const everyone = await mentionable(note);
+	// A thread on text in an internal section is the company's own talk: readers
+	// who can't see that section don't get the thread or its replies.
+	const insider = !!viewer.user && (await canEditNote(note, viewer.user.id));
+	const anchorText = (a: unknown) => {
+		const x = a as { quote?: string; text?: string } | null;
+		return x?.quote || x?.text || null;
+	};
+	const hidden = (r: (typeof rows)[number]) =>
+		!insider && quotesInternal(note.content, anchorText(r.c.anchor));
+	// The words around a selection can come from a section next to it.
+	const trimContext = !insider && hasInternal(note.content);
 	// A reply whose thread was deleted goes with it.
-	const roots = new Set(rows.filter((r) => !r.c.parentId).map((r) => r.c.id));
+	const roots = new Set(rows.filter((r) => !r.c.parentId && !hidden(r)).map((r) => r.c.id));
 	const comments = rows
-		.filter((r) => !r.c.parentId || roots.has(r.c.parentId))
+		.filter((r) => (r.c.parentId ? roots.has(r.c.parentId) : roots.has(r.c.id)))
 		.map((r) =>
 			toDto(
 				r.c,
@@ -211,6 +223,14 @@ export async function getCommentsState(note: Note, viewer: Viewer): Promise<Comm
 				editedAt.get(r.c.id) ?? null,
 				assigneeNames(r.c, everyone)
 			)
+		)
+		.map((d) =>
+			trimContext && d.anchor
+				? {
+						...d,
+						anchor: { ...d.anchor, prefix: '', suffix: '', before: undefined, after: undefined }
+					}
+				: d
 		);
 
 	return {
@@ -397,6 +417,11 @@ export async function addComment(
 			fresh.push({ email, name });
 			return name;
 		});
+		if (fresh.length && !canManage && !viewer.user) {
+			// An anonymous reader or another app's embed viewer could otherwise hand
+			// any address lasting access to the note. Signed-in people only.
+			throw new CommentError('Sign in to tag someone new by email.', 403);
+		}
 		if (fresh.length) {
 			// Added as the note's author, whoever is commenting: a guest can bring someone in.
 			// No invite email: the mention email they get is the invite.

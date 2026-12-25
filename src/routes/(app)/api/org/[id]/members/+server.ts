@@ -97,6 +97,18 @@ export async function DELETE(event: RequestEvent) {
 	}
 	const { userId } = parsed.data;
 
+	// An admin removes plain members only; owners and admins are an owner's call.
+	const [callerRole, targetRole] = await Promise.all([
+		getOrgRole(org.id, user.id),
+		getOrgRole(org.id, userId)
+	]);
+	if (callerRole !== 'owner' && targetRole !== 'member' && userId !== user.id) {
+		return Response.json(
+			{ success: false, message: 'Only an owner can remove an owner or an admin.' },
+			{ status: 403 }
+		);
+	}
+
 	// Never allow removing the last owner (would orphan the org).
 	const owners = await db
 		.select({ userId: orgMember.userId })

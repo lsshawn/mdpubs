@@ -36,6 +36,7 @@ import { nanoid } from 'nanoid';
 import { NoteService } from './note';
 import { isBlankSignaturePng } from './png';
 import { pickSigningSlot } from '#lib/helpers/sign-slot.js';
+import { hideInternal } from '#lib/helpers/internal.js';
 import type { Note, Signature } from '#lib/server/db/schema.js';
 
 // Stateless helpers only (stripLeadingFrontmatter, isHtmlFile). NoteService holds
@@ -109,9 +110,11 @@ class SignService {
 	 * view / `/raw` endpoint serves as the document body, so a signer signs
 	 * exactly what they see: the content with the leading (imageMap) frontmatter
 	 * block stripped. Asset-URL rewriting is excluded — we hash the authored body.
+	 * Internal sections are left out, as /raw leaves them out: signers never see
+	 * them. A note without internal sections hashes exactly as before.
 	 */
 	canonicalBody(note: Pick<Note, 'content'>): string {
-		return noteService.stripLeadingFrontmatter(note.content || '');
+		return noteService.stripLeadingFrontmatter(hideInternal(note.content || ''));
 	}
 
 	hashContent(body: string): string {

@@ -8,8 +8,9 @@
  * claim swaps the code for that domain's own session cookie.
  *
  * The code is stored as a 60-second row in `sessions`, keyed by
- * sha256(code + host): it only works on the host it was made for, and a code
- * pasted into a cookie matches nothing (cookies hold the row id itself).
+ * `h_` + sha256(code + host): it only works on the host it was made for. The
+ * `h_` keeps the row from ever passing as a session: cookies and Bearer tokens
+ * hold a session row's id itself, and validateSession refuses ids like this.
  */
 import { and, eq, gt, lt } from 'drizzle-orm';
 import { sha256 } from '@oslojs/crypto/sha2';
@@ -17,18 +18,22 @@ import { encodeBase32LowerCaseNoPadding, encodeHexLowerCase } from '@oslojs/enco
 import { PUBLIC_DOMAIN } from '$app/env/public';
 import { db } from '#lib/server/db/index.js';
 import * as table from '#lib/server/db/schema.js';
+import { isLocalPath } from '#lib/helpers/local-path.js';
+
+export { isLocalPath };
 
 const CODE_TTL_MS = 60 * 1000;
 
 function codeKey(code: string, host: string) {
-	return encodeHexLowerCase(
-		sha256(new TextEncoder().encode(`handoff:${code}:${host.toLowerCase()}`))
+	return (
+		'h_' +
+		encodeHexLowerCase(sha256(new TextEncoder().encode(`handoff:${code}:${host.toLowerCase()}`)))
 	);
 }
 
 /** Only same-site absolute paths; anything else lands on the domain's home. */
 export function safePath(path: string | null): string {
-	return path && path.startsWith('/') && !path.startsWith('//') ? path : '/';
+	return isLocalPath(path) ? path! : '/';
 }
 
 /** Where a custom domain sends a visitor to log in through mdpubs.com. */

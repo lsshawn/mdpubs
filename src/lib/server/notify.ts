@@ -40,7 +40,8 @@ import {
 } from '#lib/server/db/schema.js';
 import { config } from '#lib/config.js';
 import { sendMail } from '#lib/server/email.js';
-import { canReadPrivateNote } from '#lib/server/org.js';
+import { canEditNote, canReadPrivateNote } from '#lib/server/org.js';
+import { quotesInternal } from '#lib/helpers/internal.js';
 import { noteUrl } from '#lib/server/tokens.js';
 import { findMentions, nameFromEmail, type Person } from '#lib/helpers/mentions.js';
 
@@ -250,7 +251,31 @@ export async function queueCommentNotifications(note: Note, c: NoteComment): Pro
 		.map((f) => f.email)
 		.filter((e) => e !== author && !mentioned.includes(e));
 
-	const everyone = [...mentioned, ...repliesTo];
+	let everyone = [...mentioned, ...repliesTo];
+	// A thread on an internal section's text only ever emails the company.
+	const [root] = c.parentId
+		? await db
+				.select({ anchor: noteComment.anchor })
+				.from(noteComment)
+				.where(eq(noteComment.id, c.parentId))
+				.limit(1)
+		: [c];
+	const rootAnchor = root?.anchor as { quote?: string; text?: string } | null;
+	if (quotesInternal(note.content, rootAnchor?.quote || rootAnchor?.text)) {
+		const users = everyone.length
+			? await db
+					.select({ id: userTable.id, email: userTable.email })
+					.from(userTable)
+					.where(inArray(userTable.email, everyone))
+			: [];
+		const inside = new Set<string>();
+		for (const u of users) if (await canEditNote(note, u.id)) inside.add(u.email.toLowerCase());
+		everyone = everyone.filter((e) => inside.has(e));
+		for (let i = mentioned.length - 1; i >= 0; i--)
+			if (!inside.has(mentioned[i])) mentioned.splice(i, 1);
+		for (let i = repliesTo.length - 1; i >= 0; i--)
+			if (!inside.has(repliesTo[i])) repliesTo.splice(i, 1);
+	}
 	if (!everyone.length) return;
 	const prefs = await db.select().from(notifyPref).where(inArray(notifyPref.email, everyone));
 	const levelOf = (e: string): NotifyLevel => {

@@ -22,7 +22,7 @@ export async function POST(event: RequestEvent) {
 
 		// TODO: if is a new month for tier user, reset AI chat credit
 
-		const session = await createSession(user.id);
+		const session = await createSession(user.id, event.url.host);
 		setSessionTokenCookie(event, session.id, session.expiresAt);
 
 		return Response.json({ success: true });

@@ -3,6 +3,7 @@
  * [id] is the public nanoid. Native port of the old Hono `/notes/:id` routes,
  * preserving the ?version / ?parse=markdown / ?only=frontmatter behaviour.
  */
+import { historyClosed, historyOpen } from '#lib/server/history.js';
 import { type RequestEvent } from '@sveltejs/kit';
 import { noteUrl } from '#lib/server/tokens.js';
 import { z } from 'zod';
@@ -62,7 +63,8 @@ export async function GET(event: RequestEvent): Promise<Response> {
 		// Guest emails in `mdpubs-guests` are hashed for anyone who can't manage
 		// the note (see guest-frontmatter.ts). Managers get the raw file, so a
 		// pull-edit-push from nvim or Claude keeps the real addresses.
-		const manages = isAdmin || !!auth.orgScope || (await managesNote(event.params.id!, user?.id));
+		// A company key acts as its holder: it manages what they manage, no more.
+		const manages = isAdmin || (await managesNote(event.params.id!, user?.id));
 		const json = (data: unknown) => Response.json(manages ? data : maskGuests(data));
 		// Internal sections (src/lib/helpers/internal.ts) reach the author and the
 		// note's company only. Everyone else gets the note without them, in the
@@ -101,6 +103,9 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			const version = parseInt(versionParam);
 			if (isNaN(version))
 				return Response.json({ error: 'Invalid version parameter' }, { status: 400 });
+			// An old version is history: the same rule as /versions.
+			if (!(await historyOpen(event.request, event.url, event.params.id!, user?.id, isAdmin)))
+				return historyClosed();
 
 			const noteVersion = view(
 				isAdmin
@@ -237,7 +242,8 @@ export async function PUT(event: RequestEvent): Promise<Response> {
 			noteId,
 			user.id,
 			{ ...validation.data, files, skipVersion: silent },
-			user.defaultOrgId
+			// A company key keeps a note in its company when the content names none.
+			auth.orgScope ?? user.defaultOrgId
 		);
 		notifyLive(event.params.id!, updatedNote.content, {
 			t: 'note',
@@ -301,7 +307,7 @@ export async function DELETE(event: RequestEvent): Promise<Response> {
 		await noteService.deleteNote(bucket, noteId, user.id);
 		return Response.json({ message: 'Note deleted successfully' });
 	} catch (error) {
-		if (error instanceof NotFoundError) {
+		if (error instanceof NotFoundError || error instanceof NoteNotOwnedError) {
 			return Response.json({ error: "Note not found or doesn't belong to you" }, { status: 404 });
 		}
 		console.error('Error deleting note:', error);

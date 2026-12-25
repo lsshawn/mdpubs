@@ -16,9 +16,14 @@
  * Pure: no DOM, no server.
  */
 
-const OPEN = /^\s*<!--\s*mdpubs-internal\s*-->\s*$/i;
-const CLOSE = /^\s*<!--\s*\/mdpubs-internal\s*-->\s*$/i;
-const FENCE = /^\s*(```|~~~)/;
+// Up to three spaces of indent, as markdown allows: four makes a code line.
+const OPEN = /^ {0,3}<!--\s*mdpubs-internal\s*-->\s*$/i;
+const CLOSE = /^ {0,3}<!--\s*\/mdpubs-internal\s*-->\s*$/i;
+// Fences follow CommonMark, so a line marked reads the way marked renders it:
+// at most three spaces of indent, a backtick fence's info has no backtick, and
+// the closing fence is the same character, at least as long, with nothing after.
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/;
 
 type Part = { internal: boolean; lines: string[] };
 
@@ -28,8 +33,18 @@ function split(content: string): Part[] | null {
 	let fence: string | null = null;
 	let found = false;
 	for (const line of lines) {
-		const f = line.match(FENCE)?.[1];
-		if (f && (!fence || fence === f)) fence = fence ? null : f;
+		if (fence) {
+			const c = line.match(FENCE_CLOSE)?.[1];
+			if (c && c[0] === fence[0] && c.length >= fence.length) fence = null;
+			parts[parts.length - 1].lines.push(line);
+			continue;
+		}
+		const o = line.match(FENCE_OPEN);
+		if (o && !(o[1][0] === '`' && o[2].includes('`'))) {
+			fence = o[1];
+			parts[parts.length - 1].lines.push(line);
+			continue;
+		}
 		const cur = parts[parts.length - 1];
 		if (!fence && !cur.internal && OPEN.test(line)) {
 			found = true;
@@ -68,4 +83,40 @@ export function showInternal(content: string): string {
 				: p.lines.join('\n')
 		)
 		.join('\n');
+}
+
+const plain = (s: string) =>
+	s
+		.replace(/[*_`~#>[\]()|-]/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim()
+		.toLowerCase();
+
+/**
+ * Whether a comment's quoted text comes from an internal section (and not
+ * also from the visible part). Such a thread is the company's own talk, so
+ * readers who can't see the section don't get it either.
+ */
+export function quotesInternal(
+	content: string | null | undefined,
+	quote: string | null | undefined
+) {
+	if (!content || !quote) return false;
+	const parts = split(content);
+	if (!parts) return false;
+	const q = plain(quote);
+	if (!q) return false;
+	const inside = plain(
+		parts
+			.filter((p) => p.internal)
+			.map((p) => p.lines.join('\n'))
+			.join('\n')
+	);
+	const outside = plain(
+		parts
+			.filter((p) => !p.internal)
+			.map((p) => p.lines.join('\n'))
+			.join('\n')
+	);
+	return inside.includes(q) && !outside.includes(q);
 }

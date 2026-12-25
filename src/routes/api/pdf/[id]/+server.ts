@@ -18,6 +18,8 @@ import { db } from '#lib/server/db/index.js';
 import { note as noteTable } from '#lib/server/db/schema.js';
 import { sessionCookieName } from '#lib/server/auth.js';
 import { blockStamp } from '#lib/server/api/note-cache.js';
+import { readEmbedGrant } from '#lib/server/embed.js';
+import { canReadPrivateNote } from '#lib/server/org.js';
 import type { RequestHandler } from './$types';
 
 /** One 0/1 per print-menu switch, in PrintMenu's order. Anything else: defaults. */
@@ -36,7 +38,7 @@ function fileName(title: string): string {
 	return `${base || 'document'}.pdf`;
 }
 
-export const GET: RequestHandler = async ({ params, url, cookies }) => {
+export const GET: RequestHandler = async ({ params, url, cookies, locals }) => {
 	if (!env.BROWSER) error(503, 'PDF download is not set up');
 
 	const [row] = await db
@@ -44,8 +46,10 @@ export const GET: RequestHandler = async ({ params, url, cookies }) => {
 			title: noteTable.title,
 			version: noteTable.version,
 			updatedAt: noteTable.updatedAt,
-			orgId: noteTable.orgId,
-			isPrivate: noteTable.isPrivate
+			isPrivate: noteTable.isPrivate,
+			id: noteTable.id,
+			userId: noteTable.userId,
+			orgId: noteTable.orgId
 		})
 		.from(noteTable)
 		.where(and(eq(noteTable.publicId, params.id), isNull(noteTable.deletedAt)));
@@ -87,9 +91,14 @@ export const GET: RequestHandler = async ({ params, url, cookies }) => {
 	console.log('pdf rendered', params.id, 'browser ms', res.headers.get('X-Browser-Ms-Used'));
 
 	const pdf = await res.arrayBuffer();
+	// A private note's title goes in the file name only for someone who may read it.
+	const named =
+		!row.isPrivate ||
+		(!!locals.user && (await canReadPrivateNote(row, locals.user.id))) ||
+		(await readEmbedGrant(embed, params.id))?.o === row.userId;
 	const headers = {
 		'Content-Type': 'application/pdf',
-		'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fileName(row.title))}`
+		'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(named ? fileName(row.title) : 'document.pdf')}`
 	};
 	// The edge copy is keyed by version, so it can live a day. The reader's
 	// browser must not keep the unversioned URL, or an edit wouldn't show.

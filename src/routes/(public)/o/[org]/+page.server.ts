@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { hideInternal } from '#lib/helpers/internal.js';
 import { marked } from 'marked';
 import { db } from '#lib/server/db/index.js';
 import { note } from '#lib/server/db/schema.js';
@@ -40,7 +41,8 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		.offset(offset);
 
 	const notes = notesFromDb.map((n) => {
-		let content = n.content || '';
+		// Internal sections are for the company only (src/lib/helpers/internal.ts).
+		let content = hideInternal(n.content || '');
 
 		if (content.startsWith('---')) {
 			const endOfFrontmatter = content.indexOf('---', 3);

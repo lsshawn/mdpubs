@@ -55,19 +55,29 @@
 	const cardsIn = (col: string) =>
 		data.cards.filter((c) => columnOf(c).toLowerCase() === col.toLowerCase());
 
-	async function setField(card: Card, key: string, value: string) {
-		pending = { ...pending, [card.publicId]: { ...pending[card.publicId], [key]: value } };
+	// Saves to one card go out one at a time, in order, so the last change
+	// always wins; the shown value only falls back to the saved one once
+	// nothing more is waiting for that card.
+	const queue: Record<string, Promise<void>> = {};
+	const waiting: Record<string, number> = {};
+	function setField(card: Card, key: string, value: string) {
+		const id = card.publicId;
+		pending = { ...pending, [id]: { ...pending[id], [key]: value } };
 		error = '';
-		const res = await fetch(`/notes/${data.note.publicId}/board/field`, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ card: card.publicId, key, value })
-		});
-		if (!res.ok) error = (await res.json().catch(() => ({}))).error || 'Not saved.';
-		await invalidate('view:cards');
-		const rest = { ...pending[card.publicId] };
-		delete rest[key];
-		pending = { ...pending, [card.publicId]: rest };
+		waiting[id] = (waiting[id] ?? 0) + 1;
+		const run = async () => {
+			const res = await fetch(`/notes/${data.note.publicId}/board/field`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ card: id, key, value })
+			}).catch(() => null);
+			if (!res?.ok) error = (await res?.json().catch(() => ({})))?.error || 'Not saved.';
+			if (--waiting[id] > 0) return;
+			await invalidate('view:cards');
+			if (waiting[id] > 0) return;
+			pending = { ...pending, [id]: {} };
+		};
+		return (queue[id] = (queue[id] ?? Promise.resolve()).then(run));
 	}
 
 	const move = (card: Card, col: string) => setField(card, group, col === noGroup ? '' : col);

@@ -1090,7 +1090,14 @@ export class NoteService {
 			sanitizeNoteHtml(marked(md, { renderer, gfm: true, breaks: true }) as string);
 		// Company blocks (<!-- mdpubs-block: name -->): each renders through the
 		// same pass, then lands where its marker was. See src/lib/server/blocks.ts.
-		const blocks = planBlocks(markdownToRender, textBlocks(options.blocks), render, {
+		// A block's own internal sections follow the same rule as the note's.
+		const blockMap = new Map(
+			[...(textBlocks(options.blocks))].map(([name, md]) => [
+				name,
+				showsInternal ? showInternal(md) : hideInternal(md)
+			])
+		);
+		const blocks = planBlocks(markdownToRender, blockMap, render, {
 			showMissing: options.showMissing
 		});
 		const html = blocks.swap(render(blocks.markdown));
@@ -1189,6 +1196,13 @@ export class NoteService {
 	htmlPubCsp(frameAncestor: string, allowPrint = false): string {
 		const scriptSrc = allowPrint ? `script-src ${this.printScriptHash()}` : `script-src 'none'`;
 		return [
+			// An opaque origin even when opened directly: the author's HTML can't
+			// post a form, reach mdpubs cookies or rebase its links.
+			allowPrint
+				? `sandbox allow-scripts allow-modals allow-popups allow-popups-to-escape-sandbox`
+				: `sandbox allow-popups allow-popups-to-escape-sandbox`,
+			`form-action 'none'`,
+			`base-uri 'none'`,
 			`default-src 'none'`,
 			scriptSrc,
 			`img-src https: data:`,

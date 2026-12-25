@@ -24,6 +24,9 @@ export default defineConfig({
 		}),
 		devtoolsJson()
 	],
+	// E2E runs on vite dev, so it switches on the CSRF check dev otherwise skips
+	// (hooks.server.ts handleCsrf): the security specs must test the real thing.
+	define: { __CSRF_IN_DEV__: JSON.stringify(!!process.env.E2E_LOCAL_BINDINGS) },
 	server: {
 		// Bind to all interfaces so the dev server is reachable over the LAN /
 		// Tailscale (e.g. http://beelink:5173), not just localhost.

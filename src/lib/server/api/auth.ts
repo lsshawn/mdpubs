@@ -10,6 +10,7 @@
  * return directly — mirroring the middleware's early-return behaviour so status
  * codes and messages are byte-identical to the old API.
  */
+import { isPlainSessionId } from '#lib/server/auth.js';
 import { eq } from 'drizzle-orm';
 import { type RequestEvent } from '@sveltejs/kit';
 import { ADMIN_API_KEY } from '$app/env/private';
@@ -138,7 +139,11 @@ export async function authenticate(
 	}
 
 	try {
-		const sessionResult = await db.select().from(session).where(eq(session.id, token)).limit(1);
+		// Only a plain mdpubs.com session works as a Bearer token: never a
+		// custom-domain session or a login handoff row (src/lib/server/auth.ts).
+		const sessionResult = isPlainSessionId(token)
+			? await db.select().from(session).where(eq(session.id, token)).limit(1)
+			: [];
 		if (sessionResult.length > 0) {
 			const sess = sessionResult[0];
 			if (sess.expiresAt < new Date()) {

@@ -1,3 +1,4 @@
+import { isLocalPath } from '#lib/helpers/local-path.js';
 import { google } from '#lib/server/oauth.js';
 import { ObjectParser } from '@pilcrowjs/object-parser';
 import { createUser, getUserFromGoogleId } from '#lib/server/user.js';
@@ -43,10 +44,7 @@ export async function GET(event: RequestEvent): Promise<Response> {
 
 	// Destination set when login started (see /login/google), re-validated here.
 	const storedRedirect = event.cookies.get('google_oauth_redirect') ?? null;
-	const redirectTo =
-		storedRedirect && storedRedirect.startsWith('/') && !storedRedirect.startsWith('//')
-			? storedRedirect
-			: '/';
+	const redirectTo = isLocalPath(storedRedirect) ? storedRedirect : '/';
 	event.cookies.delete('google_oauth_redirect', { path: '/' });
 
 	const existingUser = await getUserFromGoogleId(googleId);

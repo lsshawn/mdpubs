@@ -14,7 +14,7 @@ export async function GET(event: RequestEvent) {
 	const userId = code ? await claimHandoffCode(code, url.host) : null;
 	if (!userId) redirect(302, `/login?local=1&redirectTo=${encodeURIComponent(to)}`);
 
-	const session = await createSession(userId);
+	const session = await createSession(userId, url.host);
 	setSessionTokenCookie(event, session.id, session.expiresAt);
 	redirect(302, to);
 }

@@ -1,3 +1,4 @@
+import { isLocalPath } from '#lib/helpers/local-path.js';
 import { redirect } from '@sveltejs/kit';
 
 import { isCustomDomainHost } from '#lib/server/host.js';
@@ -9,7 +10,7 @@ import type { RequestEvent } from './$types';
  * `redirectTo` can't bounce users to another origin after login.
  */
 function safeRedirect(target: string | null): string {
-	if (target && target.startsWith('/') && !target.startsWith('//')) {
+	if (isLocalPath(target)) {
 		return target;
 	}
 	return '/account';

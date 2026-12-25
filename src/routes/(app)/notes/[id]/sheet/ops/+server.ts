@@ -4,9 +4,11 @@
  * and the merged sheet comes back. GET returns the latest sheet, for the
  * grid's refresh while others are editing.
  */
+import { hideInternal } from '#lib/helpers/internal.js';
+import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { NoteLockedError, NoteNotOwnedError, NotFoundError } from '#lib/server/api/db.js';
-import { canReadPrivateNote } from '#lib/server/org.js';
+import { canEditNote, canReadPrivateNote } from '#lib/server/org.js';
 import { loadSheetNote, saveSheetOps } from '#lib/server/sheet.js';
 import type { SheetOp } from '#lib/sheet/markdown.js';
 
@@ -41,7 +43,9 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 	const row = await loadSheetNote(params.id!);
 	if (!row || (row.isPrivate && !(await canReadPrivateNote(row, locals.user.id))))
 		return json({ error: 'Not found' }, { status: 404 });
-	return json({ content: row.content ?? '', version: row.version ?? 1 });
+	const raw = row.content ?? '';
+	const content = (await canEditNote(row, locals.user.id)) ? raw : maskGuests(hideInternal(raw));
+	return json({ content, version: row.version ?? 1 });
 };
 
 export const POST: RequestHandler = async ({ params, locals, request }) => {

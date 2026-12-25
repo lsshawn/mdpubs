@@ -8,7 +8,7 @@
 	 * left side the team is still figuring out how to do it; over the top and
 	 * down the right it's known work being done. Each card's place is its
 	 * `hill: 0-100` field. Drag a dot (mouse or touch) or focus it and use the
-	 * arrow keys; the new place is saved when you let go.
+	 * arrow keys; the new place is saved when you let go or stop pressing.
 	 */
 	let { items, onset }: { items: HillItem[]; onset: (item: HillItem, hill: number) => void } =
 		$props();
@@ -46,9 +46,12 @@
 		if (v !== item.hill) onset(item, v);
 	}
 
+	// Arrow keys move the dot here too, and save once the keys stop for a
+	// moment (or focus leaves), so a held key sends one save, not twenty.
+	let keyTimer: ReturnType<typeof setTimeout> | undefined;
 	function key(e: KeyboardEvent, item: HillItem) {
 		const step = e.shiftKey ? 10 : 5;
-		const now = item.hill ?? 0;
+		const now = placeOf(item);
 		const next =
 			e.key === 'ArrowRight' || e.key === 'ArrowUp'
 				? now + step
@@ -61,7 +64,13 @@
 							: null;
 		if (next === null) return;
 		e.preventDefault();
-		onset(item, Math.min(100, Math.max(0, next)));
+		moving = { id: item.id, hill: Math.min(100, Math.max(0, next)) };
+		clearTimeout(keyTimer);
+		keyTimer = setTimeout(() => release(item), 400);
+	}
+	function blur(item: HillItem) {
+		clearTimeout(keyTimer);
+		release(item);
 	}
 </script>
 
@@ -111,6 +120,7 @@
 				onpointerup={() => release(item)}
 				onpointercancel={() => (moving = null)}
 				onkeydown={(e) => key(e, item)}
+				onblur={() => blur(item)}
 			>
 				<circle
 					cx={xOf(v)}

@@ -16,7 +16,8 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { env } from 'cloudflare:workers';
 import { db } from '#lib/server/db/index.js';
 import { note as noteTable, noteLink, noteSuggestion } from '#lib/server/db/schema.js';
-import { canReadPrivateNote } from '#lib/server/org.js';
+import { canEditNote, canReadPrivateNote } from '#lib/server/org.js';
+import { hideInternal } from '#lib/helpers/internal.js';
 import { getBlock } from '#lib/server/org-blocks.js';
 import { linkHosts } from '#lib/server/links-sync.js';
 import {
@@ -51,7 +52,14 @@ export async function refreshLinked(content: string, owner: Owner): Promise<Refr
 	const sources = new Map<string, { content: string; title: string }>();
 	for (const s of rows)
 		if (!s.isPrivate || (await canReadPrivateNote(s, owner.userId)))
-			sources.set(s.publicId, { content: s.content ?? '', title: s.title });
+			sources.set(s.publicId, {
+				// A source's internal sections are copied only into notes whose author
+				// may see them (the source's author or company), never quoted out.
+				content: (await canEditNote(s, owner.userId))
+					? (s.content ?? '')
+					: hideInternal(s.content ?? ''),
+				title: s.title
+			});
 	const changes: Refresh['changes'] = [];
 	refs.forEach((ref, index) => {
 		const src = sources.get(ref.id);

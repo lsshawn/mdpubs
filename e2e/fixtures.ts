@@ -11,13 +11,14 @@ export const OWNER = {
 	id: 'e2e-owner',
 	email: 'owner@example.test',
 	name: 'Dana Owner',
-	session: 'e2e-owner-session'
+	// Real session ids are sha256 hex; validateSession refuses any other shape.
+	session: '98a90fdb36cb1605cfcfc57f41bad2213e801d475b1c2414d3078d1f0f6a696e'
 };
 export const MEMBER = {
 	id: 'e2e-member',
 	email: 'member@example.test',
 	name: 'Riley Member',
-	session: 'e2e-member-session'
+	session: '2d41226b0a6ba46341b947183658f6f04c4bbc4ce9d4ff60b7c4b7c4be0ddd0e'
 };
 
 const body = `
