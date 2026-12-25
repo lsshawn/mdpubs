@@ -48,13 +48,14 @@ export type LiveEvent =
 	| { t: 'note'; version: number; by: string; silent: boolean };
 
 /**
- * A signed ticket for one viewer of one note. `user` is null for a guest, who is
+ * A signed ticket for one viewer of one note. Never any part of their email:
+ * readers see each other's names. `user` is null for a guest, who is
  * named `guestName` (an embed's reader) or "Guest".
  */
 export function liveJoin(
 	noteId: string,
 	who: {
-		user: { id: string; username: string | null; email: string } | null;
+		user: { id: string; name: string | null; username: string | null } | null;
 		guestName?: string | null;
 		canManage: boolean;
 		mode: LiveMode;
@@ -66,7 +67,7 @@ export function liveJoin(
 		u: who.user
 			? createHash('sha256').update(`live:${who.user.id}`).digest('base64url').slice(0, 12)
 			: `g_${randomBytes(6).toString('base64url')}`,
-		name: (who.user ? who.user.username || who.user.email.split('@')[0] : who.guestName) || 'Guest',
+		name: (who.user ? who.user.username || who.user.name || 'Reader' : who.guestName) || 'Guest',
 		mgr: who.canManage,
 		mode: who.mode,
 		exp: Date.now() + TICKET_TTL_MS

@@ -37,6 +37,7 @@ import { NoteService } from './note';
 import { isBlankSignaturePng } from './png';
 import { pickSigningSlot } from '#lib/helpers/sign-slot.js';
 import { hideInternal } from '#lib/helpers/internal.js';
+import { hideEmails } from '#lib/helpers/signer-mask.js';
 import type { Note, Signature } from '#lib/server/db/schema.js';
 
 // Stateless helpers only (stripLeadingFrontmatter, isHtmlFile). NoteService holds
@@ -384,6 +385,43 @@ class SignService {
 			throw new SignError('You have already signed this document.');
 		}
 
+		// Everything that can refuse the signature comes before the first write: a
+		// refused try must not start the request, which pins the document's text.
+		// Enforce sequential turn order by slot index.
+		if (config.order === 'sequential') {
+			const nextIndex = config.signers.findIndex((_, i) => !signedIndexes.has(i));
+			if (signerIndex !== nextIndex) {
+				const waitingFor = config.signers[nextIndex];
+				throw new SignError(
+					`It is not your turn yet. Waiting for ${hideEmails(waitingFor?.name || 'the previous signer')} to sign first.`
+				);
+			}
+		}
+
+		const slot = config.signers[signerIndex];
+		// Name: an open slot's name is whatever the signer types; a named slot (fixed,
+		// with or without email) keeps its declared name.
+		const finalName = slot.open ? name.trim() : slot.name;
+		if (slot.open && !name.trim()) {
+			throw new SignError('Please enter your name to sign.');
+		}
+		// Email: use the declared email if the slot has one; otherwise whatever the
+		// signer entered (may be empty — email is optional).
+		const finalEmail = slot.email || email.trim();
+
+		// Collect custom field values — only for labels declared in the config, so a
+		// client can't inject arbitrary keys. Required fields must be non-empty;
+		// optional fields are stored only when provided.
+		const storedFields: Record<string, string> = {};
+		for (const f of config.fields) {
+			const val = (fieldValues?.[f.label] ?? '').trim();
+			if (!val) {
+				if (f.required) throw new SignError(`Please fill in the "${f.label}" field.`);
+				continue;
+			}
+			storedFields[f.label] = val;
+		}
+
 		const body = this.canonicalBody(note);
 		const contentHash = this.hashContent(body);
 
@@ -423,41 +461,6 @@ class SignService {
 				ipAddress,
 				userAgent
 			});
-		}
-
-		// Enforce sequential turn order by slot index.
-		if (config.order === 'sequential') {
-			const nextIndex = config.signers.findIndex((_, i) => !signedIndexes.has(i));
-			if (signerIndex !== nextIndex) {
-				const waitingFor = config.signers[nextIndex];
-				throw new SignError(
-					`It is not your turn yet. Waiting for ${waitingFor?.name || 'the previous signer'} to sign first.`
-				);
-			}
-		}
-
-		const slot = config.signers[signerIndex];
-		// Name: an open slot's name is whatever the signer types; a named slot (fixed,
-		// with or without email) keeps its declared name.
-		const finalName = slot.open ? name.trim() : slot.name;
-		if (slot.open && !name.trim()) {
-			throw new SignError('Please enter your name to sign.');
-		}
-		// Email: use the declared email if the slot has one; otherwise whatever the
-		// signer entered (may be empty — email is optional).
-		const finalEmail = slot.email || email.trim();
-
-		// Collect custom field values — only for labels declared in the config, so a
-		// client can't inject arbitrary keys. Required fields must be non-empty;
-		// optional fields are stored only when provided.
-		const storedFields: Record<string, string> = {};
-		for (const f of config.fields) {
-			const val = (fieldValues?.[f.label] ?? '').trim();
-			if (!val) {
-				if (f.required) throw new SignError(`Please fill in the "${f.label}" field.`);
-				continue;
-			}
-			storedFields[f.label] = val;
 		}
 
 		// Upload the drawn signature PNG to R2. The stored key is the plain public URL.

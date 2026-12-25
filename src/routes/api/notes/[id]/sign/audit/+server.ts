@@ -9,6 +9,7 @@ import { resolveNoteId } from '#lib/server/api/http.js';
 import { NoteService } from '#lib/server/api/services/note.js';
 import { signService } from '#lib/server/api/services/sign.js';
 import { database, NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
+import { hideEmails } from '#lib/helpers/signer-mask.js';
 import { actorEmails, describeSignEvents } from '#lib/server/api/services/sign-audit.js';
 
 const noteService = new NoteService();
@@ -36,14 +37,16 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			if (name) actorNames.set(email, name);
 		}
 		const described = describeSignEvents(events, signatures, actorNames, isOwner);
+		// Addresses are the owner's to see, wherever they sit in the text.
+		const shown = (s: string | null) => (s && !isOwner ? hideEmails(s) : s);
 		const view = events.map((e, i) => ({
 			action: e.action,
 			// Plain-language "who did what" and the reason given, for the audit modal.
-			summary: described[i].summary,
-			reason: described[i].reason,
-			signerEmail: e.signerEmail,
+			summary: shown(described[i].summary),
+			reason: shown(described[i].reason),
+			signerEmail: isOwner ? e.signerEmail : null,
 			contentHash: e.contentHash,
-			detail: e.detail,
+			detail: shown(e.detail),
 			createdAt: e.createdAt,
 			// Sensitive fields: owner-only.
 			ipAddress: isOwner ? e.ipAddress : null,

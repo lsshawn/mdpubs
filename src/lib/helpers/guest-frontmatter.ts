@@ -138,6 +138,11 @@ function inlineCode(line: string, at: number, openAtStart: boolean): boolean {
  */
 export function maskGuestText(text: string): string {
 	if (!text.includes(GUESTS_KEY)) return text;
+	return maskKeyText(text, KEY_LINE, hashAll);
+}
+
+/** Run `mask` over the lines of a frontmatter key (and its list), skipping code. */
+export function maskKeyText(text: string, keyLine: RegExp, mask: (line: string) => string): string {
 	let inBlock = false;
 	let inFence = false;
 	let inPre = false;
@@ -156,16 +161,17 @@ export function maskGuestText(text: string): string {
 			else if (close > open) inPre = false;
 			if (inFence) return line;
 
-			const key = line.search(KEY_LINE);
+			const key = line.search(keyLine);
 			if (key >= 0) {
 				if (inlineCode(line, key, preAtStart)) {
 					inBlock = false;
 					return line;
 				}
-				inBlock = true;
-				return hashAll(line);
+				// A one-line HTML comment has no list under it.
+				inBlock = !line.includes('-->');
+				return mask(line);
 			}
-			if (inBlock && !preAtStart && CONTINUATION.test(line)) return hashAll(line);
+			if (inBlock && !preAtStart && CONTINUATION.test(line)) return mask(line);
 			inBlock = false;
 			return line;
 		})

@@ -21,7 +21,7 @@ import {
 	type NoteComment,
 	type User
 } from '#lib/server/db/schema.js';
-import { canEditNote, canManageNote } from '#lib/server/org.js';
+import { canReadPrivateNote, canEditNote, canManageNote } from '#lib/server/org.js';
 import { hasInternal, quotesInternal } from '#lib/helpers/internal.js';
 import { sha256Hex } from '#lib/server/tokens.js';
 import { cleanAnchor, type CommentAnchor } from '#lib/helpers/comment-anchor.js';
@@ -417,10 +417,10 @@ export async function addComment(
 			fresh.push({ email, name });
 			return name;
 		});
-		if (fresh.length && !canManage && !viewer.user) {
-			// An anonymous reader or another app's embed viewer could otherwise hand
-			// any address lasting access to the note. Signed-in people only.
-			throw new CommentError('Sign in to tag someone new by email.', 403);
+		if (fresh.length && !canManage && !(await canReadPrivateNote(note, viewer.user?.id))) {
+			// Tagging a new address gives it lasting access, so it takes someone the note
+			// was shared with. Being able to open a public page, or having an account, isn't that.
+			throw new CommentError('Only people this document is shared with can tag a new email.', 403);
 		}
 		if (fresh.length) {
 			// Added as the note's author, whoever is commenting: a guest can bring someone in.

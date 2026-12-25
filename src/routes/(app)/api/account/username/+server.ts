@@ -24,7 +24,7 @@ export async function POST(event: RequestEvent) {
 
 	if (!validation.success) {
 		return Response.json(
-			{ success: false, message: validation.error.errors[0].message },
+			{ success: false, message: validation.error.issues[0].message },
 			{ status: 400 }
 		);
 	}

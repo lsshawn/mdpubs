@@ -9,8 +9,7 @@ import type { RequestEvent } from './$types';
 /**
  * Org membership management (owner/admin only for writes).
  *   GET    → list members + pending invites
- *   POST   { email, role? }  → add by email; invites the address if it has no
- *                              account yet (claimed on their first login)
+ *   POST   { email, role? }  → invite by email; they join once they accept
  *   DELETE { userId }        → remove a member
  *
  * Pending invites are withdrawn via ./invites (DELETE { inviteId }).
@@ -62,7 +61,7 @@ export async function POST(event: RequestEvent) {
 	const parsed = addSchema.safeParse(await event.request.json());
 	if (!parsed.success) {
 		return Response.json(
-			{ success: false, message: parsed.error.errors[0].message },
+			{ success: false, message: parsed.error.issues[0].message },
 			{ status: 400 }
 		);
 	}
@@ -73,8 +72,6 @@ export async function POST(event: RequestEvent) {
 		if (!result.ok) {
 			return Response.json({ success: false, message: result.error }, { status: 409 });
 		}
-		// 'added' → the email already had an account and is a member now.
-		// 'invited' → no account yet; they join automatically on first login.
 		return Response.json({ success: true, status: result.status });
 	} catch (e) {
 		console.error('Invite/add member failed:', e);

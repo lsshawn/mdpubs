@@ -13,6 +13,7 @@ import { NoteService } from '#lib/server/api/services/note.js';
 import { signService } from '#lib/server/api/services/sign.js';
 import { NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
 import { maskGuestText } from '#lib/helpers/guest-frontmatter.js';
+import { maskSignerText } from '#lib/helpers/signer-mask.js';
 import { embedTokenOf, readEmbedGrant } from '#lib/server/embed.js';
 
 const noteService = new NoteService();
@@ -37,8 +38,9 @@ export async function GET(event: RequestEvent): Promise<Response> {
 		// HTML pubs can list guests in a <!-- mdpubs-guests: … --> comment.
 		// Internal sections (<!-- mdpubs-internal --> ... <!-- /mdpubs-internal -->)
 		// never reach this iframe, for anyone: an HTML pub has no "marked" view.
-		const body = maskGuestText(
-			hideInternal(noteService.stripLeadingFrontmatter(note.content || ''))
+		// Signers are listed in comments too; their addresses never reach the page.
+		const body = maskSignerText(
+			maskGuestText(hideInternal(noteService.stripLeadingFrontmatter(note.content || '')))
 		);
 		let html = noteService.rewriteHtmlAssetUrls(body, note.imageMap);
 

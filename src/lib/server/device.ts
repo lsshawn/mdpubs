@@ -8,8 +8,15 @@
  *
  * The token is minted on the poll that follows approval, so the raw token only
  * ever travels to the CLI and is never stored.
+ *
+ * Anyone can start a login and send someone else the link. So the link carries a
+ * signed note of where it was started (`from`), and unless that is the network
+ * the approver is on, they must type the code from their own terminal.
  */
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { and, eq, gt } from 'drizzle-orm';
+import { LIVE_SECRET } from '$app/env/private';
+import { networkOf } from '#lib/helpers/visitor.js';
 import { db } from '#lib/server/db/index.js';
 import { deviceCode } from '#lib/server/db/schema.js';
 import { issueToken, randomSecret, sha256Hex } from '#lib/server/tokens.js';
@@ -22,6 +29,53 @@ function userCode(): string {
 	const bytes = crypto.getRandomValues(new Uint8Array(8));
 	const chars = Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('');
 	return `${chars.slice(0, 4)}-${chars.slice(4)}`;
+}
+
+const sign = (body: string) =>
+	createHmac('sha256', LIVE_SECRET ?? '')
+		.update(`device:${body}`)
+		.digest('base64url')
+		.slice(0, 22);
+
+const addressOf = (req: Request, fallback: () => string) =>
+	networkOf(req.headers.get('cf-connecting-ip') ?? fallback());
+
+/** Hashed: the link is shown in terminals and chats, and needs no address in it. */
+const networkTag = (code: string, network: string) => sign(`net:${code}:${network}`).slice(0, 12);
+
+/** "Kuala Lumpur, MY", from the headers Cloudflare adds. */
+function placeOf(req: Request): string {
+	const parts = [req.headers.get('cf-ipcity'), req.headers.get('cf-ipcountry')];
+	return parts
+		.map((p) => (p ?? '').replace(/[^\p{L}\p{M} .'-]/gu, '').trim())
+		.filter(Boolean)
+		.join(', ')
+		.slice(0, 60);
+}
+
+/** The `from` value of a login link: where the login was started, signed. */
+export function deviceOrigin(code: string, req: Request, address: () => string): string {
+	if (!LIVE_SECRET) return '';
+	const where = [networkTag(code, addressOf(req, address)), placeOf(req)].join('|');
+	const body = Buffer.from(where).toString('base64url');
+	return `${body}.${sign(`${code}:${body}`)}`;
+}
+
+/** Was this login started on the approver's network? A missing or edited `from` counts as no. */
+export function readDeviceOrigin(
+	code: string,
+	from: string | null,
+	req: Request,
+	address: () => string
+): { same: boolean; place: string | null } {
+	const unknown = { same: false, place: null };
+	const [body, sig] = (from ?? '').split('.');
+	if (!LIVE_SECRET || !body || !sig) return unknown;
+	const want = Buffer.from(sign(`${code}:${body}`));
+	const got = Buffer.from(sig);
+	if (want.length !== got.length || !timingSafeEqual(want, got)) return unknown;
+	const [tag, place] = Buffer.from(body, 'base64url').toString().split('|');
+	return { same: tag === networkTag(code, addressOf(req, address)), place: place || null };
 }
 
 /** Normalise what a person typed or pasted: "wdjb mjht" → "WDJB-MJHT". */

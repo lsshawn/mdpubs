@@ -16,6 +16,8 @@
 	type SignStateSigner = {
 		name: string;
 		email: string;
+		/** Shown in place of `email` to someone who may not see it. */
+		emailHint?: string;
 		index: number;
 		signed: boolean;
 		signedAt: number | null;
@@ -239,6 +241,10 @@
 			errorMsg = 'Please enter your name.';
 			return;
 		}
+		if (nextSigner?.emailHint && !email.trim()) {
+			errorMsg = 'Please enter the email this document was sent to.';
+			return;
+		}
 		for (const f of signState.fields) {
 			if (f.required && !fieldValues[f.label]?.trim()) {
 				errorMsg = `Please fill in "${f.label}".`;
@@ -388,7 +394,7 @@
 
 			<!-- Signer status list -->
 			<ul class="mb-4 space-y-2">
-				{#each signState.signers as signer (signer.email)}
+				{#each signState.signers as signer (signer.index)}
 					<li class="flex items-center gap-3 rounded-lg border border-gray-100 px-3 py-2">
 						<span
 							class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold {signer.signed
@@ -401,7 +407,9 @@
 						</span>
 						<div class="min-w-0 flex-1">
 							<div class="truncate text-sm font-medium text-gray-900">{signer.name}</div>
-							<div class="truncate text-xs text-gray-500">{signer.email}</div>
+							<div class="truncate text-xs text-gray-500">
+								{signer.email || signer.emailHint || ''}
+							</div>
 							{#if signer.signed && signer.fields}
 								{#each Object.entries(signer.fields) as [k, v] (k)}
 									<div class="text-[11px] text-gray-500">{k}: {v}</div>
@@ -453,6 +461,17 @@
 						<p class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 ring-1 ring-gray-200">
 							Signing as <span class="font-medium">{nextSigner?.name}</span>.
 						</p>
+						{#if nextSigner?.emailHint}
+							<label class="block text-xs font-medium text-gray-600">
+								Your email ({nextSigner.emailHint})
+								<input
+									type="email"
+									bind:value={email}
+									autocomplete="email"
+									class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-gray-900 focus:outline-none"
+								/>
+							</label>
+						{/if}
 					{/if}
 					{#each signState.fields as field (field.label)}
 						<div>

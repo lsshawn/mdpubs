@@ -29,6 +29,7 @@ import { cachedNote, noteCacheKey, storeNote } from '#lib/server/api/note-cache.
 import { managesNote } from '#lib/server/guests.js';
 import { loadNoteBlocks } from '#lib/server/blocks.js';
 import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
+import { maskSigners } from '#lib/helpers/signer-mask.js';
 import { hideInternal } from '#lib/helpers/internal.js';
 import { seesInternal } from '#lib/server/org.js';
 
@@ -65,11 +66,15 @@ export async function GET(event: RequestEvent): Promise<Response> {
 		// pull-edit-push from nvim or Claude keeps the real addresses.
 		// A company key acts as its holder: it manages what they manage, no more.
 		const manages = isAdmin || (await managesNote(event.params.id!, user?.id));
-		const json = (data: unknown) => Response.json(manages ? data : maskGuests(data));
 		// Internal sections (src/lib/helpers/internal.ts) reach the author and the
 		// note's company only. Everyone else gets the note without them, in the
 		// markdown as well as the html.
 		const insider = manages || (await seesInternal(event.params.id!, user?.id));
+		// Signers' emails go to the people who can edit the note, not to its readers.
+		const json = (data: unknown) => {
+			if (manages) return Response.json(data);
+			return Response.json(maskGuests(insider ? data : maskSigners(data)));
+		};
 		const internal = insider ? ('show' as const) : ('hide' as const);
 		const view = <T extends { content?: string | null }>(n: T): T =>
 			insider ? n : { ...n, content: hideInternal(n.content ?? null) };

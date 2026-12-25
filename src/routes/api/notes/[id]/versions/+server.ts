@@ -3,7 +3,6 @@
  * of the old Hono `/notes/:id/versions`.
  */
 import { historyClosed, historyOpen } from '#lib/server/history.js';
-import { hideInternal } from '#lib/helpers/internal.js';
 import { seesInternal } from '#lib/server/org.js';
 import { type RequestEvent } from '@sveltejs/kit';
 import { optionalApiAuth, isAuthError } from '#lib/server/api/auth.js';
@@ -13,6 +12,7 @@ import { NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
 import { embedTokenOf, readEmbedGrant } from '#lib/server/embed.js';
 import { managesNote } from '#lib/server/guests.js';
 import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
+import { maskSigners, textFor } from '#lib/helpers/signer-mask.js';
 import { getOrgRole } from '#lib/server/org.js';
 import { db } from '#lib/server/db/index.js';
 import { user as userTable } from '#lib/server/db/schema.js';
@@ -89,9 +89,10 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			limit = 10;
 		}
 
-		// Outsiders see each version, and each diff, without internal sections.
+		// Each version, and each diff, as this reader may see it (textFor).
 		const insider = isAdmin || (await seesInternal(event.params.id!, auth.user?.id));
-		const see = insider ? undefined : hideInternal;
+		const manages = isAdmin || (await managesNote(event.params.id!, auth.user?.id));
+		const see = manages ? undefined : textFor({ manages, insider });
 		let versions;
 		if (withDiffs) {
 			versions = isAdmin
@@ -107,8 +108,8 @@ export async function GET(event: RequestEvent): Promise<Response> {
 
 		const named = await withEditors(noteId, versions, auth.user?.id, !!isAdmin);
 		const body = { versions: named, count: named.length };
-		const manages = isAdmin || (await managesNote(event.params.id!, auth.user?.id));
-		return Response.json(manages ? body : maskGuests(body));
+		if (manages) return Response.json(body);
+		return Response.json(maskGuests(insider ? body : maskSigners(body)));
 	} catch (error) {
 		if (error instanceof NotFoundError || error instanceof NoteNotOwnedError) {
 			return Response.json(

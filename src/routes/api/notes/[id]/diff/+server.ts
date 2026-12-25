@@ -3,7 +3,6 @@
  * text/plain. Native port of the old Hono `/notes/:id/diff`.
  */
 import { historyClosed, historyOpen } from '#lib/server/history.js';
-import { hideInternal } from '#lib/helpers/internal.js';
 import { seesInternal } from '#lib/server/org.js';
 import { text, type RequestEvent } from '@sveltejs/kit';
 import { optionalApiAuth, isAuthError } from '#lib/server/api/auth.js';
@@ -11,7 +10,7 @@ import { resolveNoteId } from '#lib/server/api/http.js';
 import { NoteService } from '#lib/server/api/services/note.js';
 import { NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
 import { managesNote } from '#lib/server/guests.js';
-import { maskGuestText } from '#lib/helpers/guest-frontmatter.js';
+import { textFor } from '#lib/helpers/signer-mask.js';
 
 const noteService = new NoteService();
 
@@ -32,8 +31,10 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			return Response.json({ error: 'Invalid "from" or "to" version parameter' }, { status: 400 });
 		}
 
-		// Outsiders' diffs are taken between versions with internal sections removed.
+		// Taken between versions as this reader may see them: no internal sections
+		// for outsiders, no guest or signer emails.
 		const insider = isAdmin || (await seesInternal(event.params.id!, user?.id));
+		const manages = isAdmin || (await managesNote(event.params.id!, user?.id));
 		const diff = isAdmin
 			? await noteService.getNoteDiffAdmin(noteId, fromVersion, toVersion)
 			: await noteService.getNoteDiff(
@@ -41,11 +42,10 @@ export async function GET(event: RequestEvent): Promise<Response> {
 					fromVersion,
 					toVersion,
 					user?.id,
-					insider ? undefined : hideInternal
+					textFor({ manages, insider })
 				);
 
-		const manages = isAdmin || (await managesNote(event.params.id!, user?.id));
-		return text(manages ? diff : maskGuestText(diff));
+		return text(diff);
 	} catch (error) {
 		if (error instanceof NotFoundError || error instanceof NoteNotOwnedError) {
 			return Response.json(

@@ -6,6 +6,7 @@
  */
 import { hideInternal } from '#lib/helpers/internal.js';
 import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
+import { maskSigners } from '#lib/helpers/signer-mask.js';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { NoteLockedError, NoteNotOwnedError, NotFoundError } from '#lib/server/api/db.js';
 import { canEditNote, canReadPrivateNote } from '#lib/server/org.js';
@@ -44,7 +45,9 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 	if (!row || (row.isPrivate && !(await canReadPrivateNote(row, locals.user.id))))
 		return json({ error: 'Not found' }, { status: 404 });
 	const raw = row.content ?? '';
-	const content = (await canEditNote(row, locals.user.id)) ? raw : maskGuests(hideInternal(raw));
+	const content = (await canEditNote(row, locals.user.id))
+		? raw
+		: maskSigners(maskGuests(hideInternal(raw)));
 	return json({ content, version: row.version ?? 1 });
 };
 

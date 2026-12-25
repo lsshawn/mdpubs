@@ -4,7 +4,6 @@ import { encodeBase32LowerCaseNoPadding, encodeHexLowerCase } from '@oslojs/enco
 import { db } from '#lib/server/db/index.js';
 import * as table from '#lib/server/db/schema.js';
 import type { Session } from '#lib/server/db/schema.js';
-import { acceptPendingInvites } from '#lib/server/org.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { isCustomDomainHost } from '#lib/server/host.js';
 
@@ -59,16 +58,6 @@ export async function createSession(userId: string, host?: string): Promise<Sess
 		throw error;
 	}
 
-	// Claim any org invites addressed to this user's email. Done here because every
-	// auth path (OAuth signup, OAuth login, OTP) funnels through createSession, so
-	// one hook covers them all. Strictly best-effort: an invite that fails to apply
-	// stays pending for the next login and must never break the login itself.
-	try {
-		await acceptPendingInvites(userId);
-	} catch (error) {
-		console.error('Accepting org invites failed (login unaffected):', error);
-	}
-
 	return session;
 }
 
@@ -84,6 +73,7 @@ export async function validateSession(sessionId: string, host?: string) {
 				id: table.user.id,
 				email: table.user.email,
 				plan: table.user.plan,
+				name: table.user.name,
 				username: table.user.username,
 				defaultOrgId: table.user.defaultOrgId
 			},

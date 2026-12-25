@@ -17,8 +17,14 @@
 		{ "pattern": "live.mdpubs.com/*", "zone_name": "mdpubs.com" }
 	],
 	"durable_objects": {
-		"bindings": [{ "name": "ROOMS", "class_name": "NoteRoom" }]
+		"bindings": [
+			{ "name": "ROOMS", "class_name": "NoteRoom" },
+			{ "name": "LIMITS", "class_name": "Limiter" }
+		]
 	},
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["NoteRoom"] }],
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["NoteRoom"] },
+		{ "tag": "v2", "new_sqlite_classes": ["Limiter"] }
+	],
 	"observability": { "enabled": true }
 }

@@ -48,7 +48,7 @@ test('each reader sees the other, with names only where allowed', async ({ brows
 	const guest = await openAs(browser);
 
 	// The guest sees the author by name; the author sees the guest.
-	await expect(guest.locator('[data-tip^="owner is reading"]')).toBeVisible();
+	await expect(guest.locator('[data-tip^="Dana Owner is reading"]')).toBeVisible();
 	await expect(owner.locator('[data-tip^="Guest is reading"]')).toBeVisible();
 
 	// A second guest is "Someone" to the first guest, but named to the author.
@@ -74,7 +74,7 @@ test('a reader scrolling to a section shows up beside it in the contents', async
 test('a new comment appears for other readers without a reload', async ({ browser }) => {
 	const owner = await openAs(browser, OWNER.session);
 	const guest = await openAs(browser);
-	await expect(guest.locator('[data-tip^="owner is reading"]')).toBeVisible();
+	await expect(guest.locator('[data-tip^="Dana Owner is reading"]')).toBeVisible();
 
 	const res = await guest.request.post(`/api/notes/${ID}/comments`, {
 		data: {
@@ -120,7 +120,7 @@ test('the editor shows as editing to readers', async ({ browser }) => {
 	]);
 	const editor = await context.newPage();
 	await editor.goto(`/notes/${ID}/edit`);
-	await expect(guest.locator('[data-tip="owner is editing"]')).toBeVisible();
+	await expect(guest.locator('[data-tip="Dana Owner is editing"]')).toBeVisible();
 	await expect(guest.locator('.live-editing')).toBeVisible();
 });
 

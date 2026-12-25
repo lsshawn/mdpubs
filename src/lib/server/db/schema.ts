@@ -189,9 +189,8 @@ export const orgBlockVersion = sqliteTable(
  * Pending invitations to an org, keyed by EMAIL rather than user id — the whole
  * point is that the invitee may not have an MdPubs account yet.
  *
- * An invite is claimed on login (see acceptPendingInvites, called from
- * createSession), which covers every auth path — OAuth signup, OAuth login, and
- * OTP — without each callback needing its own hook. Claiming inserts the
+ * The person sees the invite in the dashboard and accepts or declines it
+ * (answerInvite in org.ts). Nobody joins without saying yes. Accepting inserts the
  * org_members row and stamps `acceptedAt`; rows are kept after acceptance as an
  * audit trail of who invited whom.
  *

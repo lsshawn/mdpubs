@@ -111,12 +111,6 @@
 			"remote": true
 		}
 	],
-	// Requests per minute from one IP address, per route (src/lib/server/limit.ts).
-	"ratelimits": [
-		{ "name": "LOGIN_LIMIT", "namespace_id": "4101", "simple": { "limit": 15, "period": 60 } },
-		{ "name": "COSTLY_LIMIT", "namespace_id": "4102", "simple": { "limit": 15, "period": 60 } },
-		{ "name": "WRITE_LIMIT", "namespace_id": "4103", "simple": { "limit": 60, "period": 60 } }
-	],
 	// Browser Run (headless Chrome) for the Download PDF button (/api/pdf).
 	// Workers Paid includes 10 browser hours a month, then $0.09 an hour.
 	"browser": { "binding": "BROWSER" },

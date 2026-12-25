@@ -61,7 +61,7 @@ export async function POST(event: RequestEvent) {
 	const parsed = domainSchema.safeParse(await event.request.json());
 	if (!parsed.success) {
 		return Response.json(
-			{ success: false, message: parsed.error.errors[0].message },
+			{ success: false, message: parsed.error.issues[0].message },
 			{ status: 400 }
 		);
 	}

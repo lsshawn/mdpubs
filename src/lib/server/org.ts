@@ -179,18 +179,12 @@ export async function resolveNoteOrg(
 
 export type InviteRole = 'admin' | 'member';
 
-export type InviteResult =
-	| { ok: true; status: 'added' } // invitee already had an account → member now
-	| { ok: true; status: 'invited' } // no account yet → pending invite
-	| { ok: false; error: string };
+export type InviteResult = { ok: true; status: 'invited' } | { ok: false; error: string };
 
 /**
- * Invite an email to an org.
- *
- * If the email already belongs to an MdPubs user we skip the invite entirely and
- * add the membership row directly — there is nothing to wait for. Otherwise we
- * record a pending invite that is claimed the first time that email logs in
- * (acceptPendingInvites, wired into createSession).
+ * Invite an email to an org. Nobody is put in a company without saying yes:
+ * with or without an account, the person sees the invite when they are logged
+ * in ((app)/+layout.svelte) and accepts or declines it there.
  *
  * Re-inviting a pending email is idempotent: it refreshes the role rather than
  * erroring, so fixing a mis-typed role doesn't require a revoke first.
@@ -203,22 +197,16 @@ export async function inviteToOrg(
 ): Promise<InviteResult> {
 	const normalized = email.trim().toLowerCase();
 
-	const [existing] = await db
-		.select({ id: userTable.id })
-		.from(userTable)
-		.where(eq(userTable.email, normalized))
+	const [member] = await db
+		.select({ id: orgMember.id })
+		.from(orgMember)
+		.innerJoin(userTable, eq(userTable.id, orgMember.userId))
+		.where(and(eq(orgMember.orgId, orgId), eq(sql`lower(${userTable.email})`, normalized)))
 		.limit(1);
+	if (member) return { ok: false, error: 'That user is already a member.' };
 
-	if (existing) {
-		if (await getOrgRole(orgId, existing.id)) {
-			return { ok: false, error: 'That user is already a member.' };
-		}
-		await db.insert(orgMember).values({ orgId, userId: existing.id, role });
-		return { ok: true, status: 'added' };
-	}
-
-	// No account yet — upsert a pending invite. onConflictDoUpdate keeps the
-	// (orgId, email) unique index authoritative instead of racing a select+insert.
+	// onConflictDoUpdate keeps the (orgId, email) unique index authoritative
+	// instead of racing a select+insert.
 	await db
 		.insert(orgInvite)
 		.values({ orgId, email: normalized, role, invitedByUserId })
@@ -251,42 +239,51 @@ export async function revokeInvite(orgId: string, inviteId: string): Promise<voi
 		);
 }
 
-/**
- * Claim every pending invite addressed to this user's email.
- *
- * Called from createSession, so it runs on ANY successful login (OAuth signup,
- * OAuth login, OTP) — one hook instead of five. Best-effort by design: a failure
- * here must never block a login, so callers swallow errors and the invite simply
- * stays pending until the next login.
- *
- * Returns the number of orgs joined.
- */
-export async function acceptPendingInvites(userId: string): Promise<number> {
-	const [u] = await db
-		.select({ email: userTable.email })
-		.from(userTable)
-		.where(eq(userTable.id, userId))
-		.limit(1);
-	if (!u?.email) return 0;
-
-	const email = u.email.toLowerCase();
-	const pending = await db
-		.select({ id: orgInvite.id, orgId: orgInvite.orgId, role: orgInvite.role })
+/** Invites waiting for this person's answer. */
+export async function invitesFor(email: string) {
+	return db
+		.select({
+			id: orgInvite.id,
+			role: orgInvite.role,
+			orgName: organization.name,
+			invitedBy: userTable.email
+		})
 		.from(orgInvite)
-		.where(and(eq(orgInvite.email, email), isNull(orgInvite.acceptedAt)));
-	if (!pending.length) return 0;
+		.innerJoin(organization, eq(organization.id, orgInvite.orgId))
+		.leftJoin(userTable, eq(userTable.id, orgInvite.invitedByUserId))
+		.where(
+			and(
+				eq(orgInvite.email, email.toLowerCase()),
+				isNull(orgInvite.acceptedAt),
+				isNull(organization.deletedAt)
+			)
+		);
+}
 
-	let joined = 0;
-	for (const invite of pending) {
-		// Ignore a conflict on (orgId, userId): the user may already be a member if
-		// they were added directly after the invite was sent. Either way the invite
-		// is settled, so it still gets stamped below.
-		await db
-			.insert(orgMember)
-			.values({ orgId: invite.orgId, userId, role: invite.role })
-			.onConflictDoNothing();
-		await db.update(orgInvite).set({ acceptedAt: new Date() }).where(eq(orgInvite.id, invite.id));
-		joined++;
+/** Accept or decline one invite. False when it isn't theirs, or was withdrawn. */
+export async function answerInvite(
+	user: { id: string; email: string },
+	inviteId: string,
+	accept: boolean
+): Promise<boolean> {
+	const theirs = and(
+		eq(orgInvite.id, inviteId),
+		eq(orgInvite.email, user.email.toLowerCase()),
+		isNull(orgInvite.acceptedAt)
+	);
+	if (!accept) {
+		return (await db.delete(orgInvite).where(theirs).returning({ id: orgInvite.id })).length > 0;
 	}
-	return joined;
+	// Settled first, so an invite withdrawn at the same moment can't still be used.
+	const [invite] = await db
+		.update(orgInvite)
+		.set({ acceptedAt: new Date() })
+		.where(theirs)
+		.returning({ orgId: orgInvite.orgId, role: orgInvite.role });
+	if (!invite) return false;
+	await db
+		.insert(orgMember)
+		.values({ orgId: invite.orgId, userId: user.id, role: invite.role })
+		.onConflictDoNothing();
+	return true;
 }

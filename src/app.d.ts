@@ -17,12 +17,12 @@ declare global {
 			ASSETS: import('@cloudflare/workers-types').Fetcher;
 			// Browser Run: headless Chrome that renders notes to PDF (/api/pdf).
 			BROWSER?: import('@cloudflare/workers-types').BrowserRun;
-			// Limits by IP (src/lib/server/limit.ts). Absent: no limit.
-			LOGIN_LIMIT?: import('@cloudflare/workers-types').RateLimit;
-			COSTLY_LIMIT?: import('@cloudflare/workers-types').RateLimit;
-			WRITE_LIMIT?: import('@cloudflare/workers-types').RateLimit;
 			// The mdpubs-live Worker (live/): presence rooms, one per note.
-			LIVE?: { notify(noteId: string, msg: unknown): Promise<void> };
+			LIVE?: {
+				notify(noteId: string, msg: unknown): Promise<void>;
+				/** Count one try (src/lib/server/limit.ts). 0 = go ahead, else seconds to wait. */
+				hit(key: string, limit: number, periodMs: number): Promise<number>;
+			};
 			// Domain check token from platform.openai.com/plugins (served at
 			// /.well-known/openai-apps-challenge). Set with `wrangler secret put`.
 			OPENAI_APPS_CHALLENGE?: string;

@@ -17,6 +17,8 @@
 		name: string;
 		label?: string;
 		email: string;
+		/** Shown in place of `email` to someone who may not see it. */
+		emailHint?: string;
 		index: number;
 		signed: boolean;
 		signedAt: number | null;
@@ -181,6 +183,8 @@
 		if (!hasDrawn) return (errorMsg = 'Please draw or upload your signature.');
 		// Only an open slot asks for name/email here; a named slot supplies its own.
 		if (slot?.open && !name.trim()) return (errorMsg = 'Please enter your name.');
+		if (slot?.emailHint && !email.trim())
+			return (errorMsg = 'Please enter the email this document was sent to.');
 		for (const f of signState.fields) {
 			if (f.required && !fieldValues[f.label]?.trim())
 				return (errorMsg = `Please fill in "${f.label}".`);
@@ -355,6 +359,17 @@
 						placeholder="Full name"
 						class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-gray-900 focus:outline-none"
 					/>
+				{/if}
+				{#if slot?.emailHint}
+					<label class="block text-xs font-medium text-gray-600">
+						Your email ({slot.emailHint})
+						<input
+							type="email"
+							bind:value={email}
+							autocomplete="email"
+							class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-gray-900 focus:outline-none"
+						/>
+					</label>
 				{/if}
 				{#each signState.fields as field (field.label)}
 					<input

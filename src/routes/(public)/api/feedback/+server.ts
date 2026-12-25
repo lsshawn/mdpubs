@@ -9,7 +9,7 @@ const feedbackSchema = z.object({
 	message: z.string().max(10_000).optional(),
 	email: z.string().email(),
 	page: z.string().max(2000).optional(),
-	metadata: z.record(z.any()).optional()
+	metadata: z.record(z.string(), z.any()).optional()
 });
 
 export async function POST(event: RequestEvent) {

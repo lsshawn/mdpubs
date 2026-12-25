@@ -5,7 +5,7 @@
  * with `sed`, with no jq dependency. See src/lib/server/device.ts.
  */
 import { limited } from '#lib/server/limit.js';
-import { startDeviceLogin } from '#lib/server/device.js';
+import { deviceOrigin, startDeviceLogin } from '#lib/server/device.js';
 import type { RequestEvent } from './$types';
 
 export async function POST(event: RequestEvent): Promise<Response> {
@@ -13,10 +13,11 @@ export async function POST(event: RequestEvent): Promise<Response> {
 	if (over) return over;
 	const { url } = event;
 	const { device, code, expiresIn } = await startDeviceLogin();
+	const from = deviceOrigin(code, event.request, event.getClientAddress);
 	const body = [
 		`device=${device}`,
 		`code=${code}`,
-		`url=${url.origin}/device?code=${code}`,
+		`url=${url.origin}/device?code=${code}${from ? `&from=${from}` : ''}`,
 		'interval=3',
 		`expires_in=${expiresIn}`
 	].join('\n');

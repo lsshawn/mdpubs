@@ -14,6 +14,7 @@
 import { readableWhere } from '#lib/server/activity.js';
 import { hideInternal } from '#lib/helpers/internal.js';
 import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
+import { maskSigners } from '#lib/helpers/signer-mask.js';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { and, eq, isNull, like } from 'drizzle-orm';
 import { env } from 'cloudflare:workers';
@@ -65,7 +66,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 	if (!isSheet(raw)) return redirect(302, `/notes/${row.publicId}/edit`);
 	// Someone who can only read gets what the public page shows: no internal
 	// sections, guest emails hashed.
-	const content = canEdit ? raw : maskGuests(hideInternal(raw));
+	const content = canEdit ? raw : maskSigners(maskGuests(hideInternal(raw)));
 	if (!isSheet(content)) return redirect(302, `/notes/${row.publicId}/edit`);
 
 	const periods = allPeriods(parseSheet(content));

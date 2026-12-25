@@ -5,14 +5,22 @@
  * signing is multipart with `name`, `email`, `signature` (PNG), and `field:*`.
  */
 import { type RequestEvent } from '@sveltejs/kit';
-import { optionalApiAuth, requireApiAuth, isAuthError } from '#lib/server/api/auth.js';
+import {
+	optionalApiAuth,
+	requireApiAuth,
+	isAuthError,
+	type ApiAuth
+} from '#lib/server/api/auth.js';
 import { resolveNoteId } from '#lib/server/api/http.js';
 import { config } from '#lib/server/api/config.js';
 import { NoteService } from '#lib/server/api/services/note.js';
 import { emitWebhook } from '#lib/server/webhooks.js';
-import { signService, SignError } from '#lib/server/api/services/sign.js';
+import { signService, SignError, type SignState } from '#lib/server/api/services/sign.js';
+import type { Note } from '#lib/server/db/schema.js';
 import { database, NotFoundError, NoteNotOwnedError } from '#lib/server/api/db.js';
-import { canReopenSigning } from '#lib/server/org.js';
+import { canEditNote, canReopenSigning } from '#lib/server/org.js';
+import { limited } from '#lib/server/limit.js';
+import { maskSignState } from '#lib/helpers/signer-mask.js';
 import { env } from 'cloudflare:workers';
 
 const noteService = new NoteService();
@@ -23,6 +31,12 @@ const notFoundOrPrivate = () =>
 		{ error: "Note not found, doesn't belong to you, or is not public." },
 		{ status: 404 }
 	);
+
+/** Signers' addresses go to the people who work on the note; a signer sees their own. */
+async function shownTo(auth: ApiAuth, note: Note, state: SignState): Promise<SignState> {
+	if (auth.isAdmin || (auth.user && (await canEditNote(note, auth.user.id)))) return state;
+	return maskSignState(state, auth.user?.email);
+}
 
 // GET /api/notes/[id]/sign — signing configuration + progress.
 export async function GET(event: RequestEvent): Promise<Response> {
@@ -39,7 +53,7 @@ export async function GET(event: RequestEvent): Promise<Response> {
 
 		let state = await signService.getState(note);
 		state = await signService.withSignatureImageUrls(note, state);
-		return Response.json(state);
+		return Response.json(await shownTo(auth, note, state));
 	} catch (error) {
 		if (error instanceof NotFoundError || error instanceof NoteNotOwnedError)
 			return notFoundOrPrivate();
@@ -50,6 +64,9 @@ export async function GET(event: RequestEvent): Promise<Response> {
 
 // POST /api/notes/[id]/sign — record a signature (multipart/form-data).
 export async function POST(event: RequestEvent): Promise<Response> {
+	// Each try can leave a row in the signing log, and could be a guess at a signer's email.
+	const over = await limited(event, 'LOGIN_LIMIT');
+	if (over) return over;
 	const auth = await optionalApiAuth(event);
 	if (isAuthError(auth)) return auth;
 	const bucket = env.BUCKET;
@@ -138,7 +155,7 @@ export async function POST(event: RequestEvent): Promise<Response> {
 			);
 		}
 		state = await signService.withSignatureImageUrls(note, state);
-		return Response.json(state);
+		return Response.json(await shownTo(auth, note, state));
 	} catch (error) {
 		if (error instanceof NotFoundError || error instanceof NoteNotOwnedError)
 			return notFoundOrPrivate();

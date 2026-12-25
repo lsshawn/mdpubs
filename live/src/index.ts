@@ -12,11 +12,15 @@
  *
  * The main app calls notify() over its service binding when comments or the
  * note change. RPC methods are not reachable from the internet.
+ *
+ * It also counts tries per visitor for the main app (Limiter, called through
+ * hit()), because Cloudflare's own rate limiting binding let everything through.
  */
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 
 type Env = {
 	ROOMS: DurableObjectNamespace<NoteRoom>;
+	LIMITS: DurableObjectNamespace<Limiter>;
 	LIVE_SECRET: string;
 };
 
@@ -171,6 +175,31 @@ export class NoteRoom extends DurableObject<Env> {
 	}
 }
 
+/**
+ * One counter per key (route and visitor address). A Durable Object is a single
+ * place, so tries sent at the same moment from anywhere share one count.
+ */
+export class Limiter extends DurableObject<Env> {
+	/** Count one try. Returns 0 when it may go ahead, else the seconds left to wait. */
+	async hit(limit: number, periodMs: number): Promise<number> {
+		const now = Date.now();
+		const kv = this.ctx.storage.kv;
+		let w = kv.get<{ end: number; n: number }>('w');
+		if (!w || now >= w.end) {
+			w = { end: now + periodMs, n: 0 };
+			await this.ctx.storage.setAlarm(w.end);
+		}
+		if (w.n >= limit) return Math.max(1, Math.ceil((w.end - now) / 1000));
+		kv.put('w', { end: w.end, n: w.n + 1 });
+		return 0;
+	}
+
+	/** The window is over: keep nothing about the visitor. */
+	async alarm(): Promise<void> {
+		await this.ctx.storage.deleteAll();
+	}
+}
+
 const b64urlToBytes = (s: string): Uint8Array => {
 	const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
 	return Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
@@ -218,6 +247,11 @@ export default class extends WorkerEntrypoint<Env> {
 		headers.set('x-ticket', JSON.stringify(ticket));
 		const room = this.env.ROOMS.get(this.env.ROOMS.idFromName(match[1]));
 		return room.fetch(new Request(request, { headers }));
+	}
+
+	/** Called by the main app: count one try for `key`. 0 = go ahead, else seconds to wait. */
+	async hit(key: string, limit: number, periodMs: number): Promise<number> {
+		return this.env.LIMITS.get(this.env.LIMITS.idFromName(key)).hit(limit, periodMs);
 	}
 
 	/** Called by the main app: tell everyone on a note that something changed. */

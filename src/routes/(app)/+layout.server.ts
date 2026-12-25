@@ -3,6 +3,7 @@ import { db } from '#lib/server/db/index.js';
 import { organization, orgMember } from '#lib/server/db/schema.js';
 import { and, eq, isNull } from 'drizzle-orm';
 import { inboxCount, pinnedNotes, recentlyEdited, sidebarBoards } from '#lib/server/activity.js';
+import { invitesFor } from '#lib/server/org.js';
 import type { LayoutServerLoad } from './$types';
 
 /**
@@ -34,10 +35,11 @@ export const load: LayoutServerLoad = async (event) => {
 
 	// The sidebar's shortcuts: pinned notes, boards, and what this person edited last.
 	const userId = event.locals.user.id;
-	const [pinned, recent, boards] = await Promise.all([
+	const [pinned, recent, boards, invites] = await Promise.all([
 		pinnedNotes(userId),
 		recentlyEdited(userId, 5),
-		sidebarBoards(userId)
+		sidebarBoards(userId),
+		invitesFor(event.locals.user.email)
 	]);
 
 	return {
@@ -46,6 +48,7 @@ export const load: LayoutServerLoad = async (event) => {
 		pinned,
 		recent,
 		boards,
+		invites,
 		// Not awaited: the count streams in after the page, so it never slows a page down.
 		inboxCount: inboxCount(event.locals.user).catch(() => 0),
 		defaultOrgId: event.locals.user.defaultOrgId ?? null

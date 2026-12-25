@@ -23,6 +23,7 @@
 	import { browser } from '$app/env';
 	import { navigating, page } from '$app/state';
 	import Logo from '#lib/components/Logo.svelte';
+	import CompanyInvites from '#lib/components/CompanyInvites.svelte';
 	import CompanySwitcher from '#lib/components/CompanySwitcher.svelte';
 	import FeedbackWidget from '#lib/components/FeedbackWidget.svelte';
 	import CommandPalette from '#lib/components/CommandPalette.svelte';
@@ -303,6 +304,7 @@
 			</header>
 
 			<main class="flex-1 p-4 md:p-6">
+				<CompanyInvites invites={data.invites} />
 				{#if switchingWorkspace || loadingRoute !== null}
 					<PageSkeleton route={switchingWorkspace ? null : loadingRoute} />
 				{:else}

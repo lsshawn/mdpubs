@@ -47,7 +47,7 @@
 		"@types/node": "^20.19.30",
 		"@types/sanitize-html": "^2.16.2",
 		"daisyui": "^5.5.14",
-		"drizzle-kit": "^0.30.6",
+		"drizzle-kit": "^0.31.11",
 		"eslint": "^9.39.2",
 		"eslint-config-prettier": "^10.1.8",
 		"eslint-plugin-svelte": "^3.14.0",
@@ -73,10 +73,10 @@
 		"date-fns": "^4.4.0",
 		"dayjs": "^1.11.19",
 		"diff": "^9.0.0",
-		"drizzle-orm": "^0.40.1",
+		"drizzle-orm": "^0.45.4",
 		"github-slugger": "^2.0.0",
 		"gray-matter": "^4.0.3",
-		"katex": "^0.16.47",
+		"katex": "^0.18.10",
 		"lucide-svelte": "^0.522.0",
 		"marked-footnote": "^1.4.0",
 		"nanoid": "^5.1.16",
@@ -85,14 +85,22 @@
 		"read-excel-file": "^9.3.32",
 		"sanitize-html": "^2.18.2",
 		"stripe": "^18.5.0",
-		"zod": "^3.25.76"
+		"zod": "^4.6.6"
 	},
 	"pnpm": {
 		"onlyBuiltDependencies": [
 			"esbuild"
 		],
 		"overrides": {
-			"gray-matter>js-yaml": "^3.15.2"
+			"gray-matter>js-yaml": "^3.15.2",
+			"ws@8": "^8.23.0",
+			"domutils@3": "^4.1.0",
+			"domutils@4": "^4.1.0",
+			"qs": "^6.16.1",
+			"satori": "^0.33.5",
+			"drizzle-orm>knex": "-",
+			"drizzle-orm>gel": "-",
+			"satori>fflate": "^0.8.4"
 		}
 	},
 	"imports": {

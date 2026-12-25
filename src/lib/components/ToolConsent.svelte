@@ -14,6 +14,8 @@
 		monthlyLink,
 		yearlyLink,
 		fields = {},
+		formId,
+		query = '',
 		children
 	}: {
 		title: string;
@@ -23,6 +25,10 @@
 		yearlyLink: string | null;
 		/** Request parameters the Allow/Deny actions need back, sent as hidden inputs. */
 		fields?: Record<string, string>;
+		/** Lets an input drawn in `children` belong to the Allow form. */
+		formId?: string;
+		/** The page's own query, kept on the form's address when the actions read it. */
+		query?: string;
 		children?: Snippet;
 	} = $props();
 </script>
@@ -39,17 +45,17 @@
 				It will be able to publish documents, edit them, and check who has signed. You can
 				disconnect it any time from your account page.
 			</p>
-			<form method="POST" class="mt-6 flex gap-3">
+			<form method="POST" id={formId} class="mt-6 flex gap-3">
 				{#each Object.entries(fields) as [name, value] (name)}
 					<input type="hidden" {name} {value} />
 				{/each}
 				<button
-					formaction="?/deny"
+					formaction="?/deny{query ? `&${query}` : ''}"
 					class="flex-1 border border-base-content/30 px-4 py-3 font-mono text-sm hover:border-base-content"
 					>Cancel</button
 				>
 				<button
-					formaction="?/allow"
+					formaction="?/allow{query ? `&${query}` : ''}"
 					class="flex-1 border border-base-content bg-base-content px-4 py-3 font-mono text-sm text-base-100 hover:bg-transparent hover:text-base-content"
 					>Allow</button
 				>

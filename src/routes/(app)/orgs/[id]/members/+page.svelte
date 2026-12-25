@@ -35,16 +35,10 @@
 			});
 			const r = await res.json();
 			if (res.ok && r.success) {
-				// The endpoint reports which of the two happened, because the outcome
-				// differs from the user's point of view: an existing account joins
-				// immediately, a new address has to log in first.
-				msg =
-					r.status === 'invited'
-						? {
-								type: 'success',
-								text: `Invited ${email}. They'll join ${data.org.name} automatically when they first sign in.`
-							}
-						: { type: 'success', text: `${email} is now a member.` };
+				msg = {
+					type: 'success',
+					text: `Invited ${email}. They'll be asked to accept when they next open MdPubs.`
+				};
 				email = '';
 				await refresh();
 			} else {
@@ -94,8 +88,7 @@
 				Add someone by email
 			</h2>
 			<p class="mb-4 text-sm text-base-content/60">
-				No account needed — if they haven't signed up yet, the invite is held and applied
-				automatically the first time they sign in.
+				No account needed. The invite waits for them, and they accept it once they're signed in.
 			</p>
 
 			<form class="flex flex-wrap items-end gap-2" onsubmit={add}>
@@ -116,7 +109,7 @@
 				</select>
 				<button class="btn btn-primary" disabled={submitting}>
 					{#if submitting}<span class="loading loading-spinner loading-sm"></span>{/if}
-					Add
+					Invite
 				</button>
 			</form>
 
@@ -165,7 +158,7 @@
 				Pending invites <span class="text-base-content/50">({invites.length})</span>
 			</h2>
 			<p class="mb-4 text-sm text-base-content/60">
-				These addresses don't have an MdPubs account yet. They join as soon as they sign in.
+				These people haven't accepted yet. They'll see the invite when they sign in.
 			</p>
 			<div class="space-y-2">
 				{#each invites as i (i.id)}
