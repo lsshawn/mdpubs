@@ -111,6 +111,7 @@ test('pinned notes, boards and recent notes sit in the sidebar', async ({ page, 
 	await expect(nav.getByText('Pinned')).toBeVisible();
 	await nav.getByRole('link', { name: `${MARK} roadmap` }).click();
 	await expect(page).toHaveURL(`/notes/${note}/edit`);
+	await page.waitForLoadState('networkidle');
 	await page.getByRole('button', { name: 'Unpin' }).click();
 	await expect(page.getByRole('button', { name: 'Pin' })).toBeVisible();
 	await expect(nav.getByText('Pinned')).toHaveCount(0);

@@ -325,6 +325,8 @@ test('an owner adds, pings and removes a company webhook on the company page', a
 	await expect(section.getByTestId('webhook-row')).toContainText(hookUrl);
 	await expect(section.getByTestId('webhook-secret')).toHaveCount(0);
 
+	// The page has to be live, or the click does nothing.
+	await page.waitForLoadState('networkidle');
 	page.once('dialog', (d) => d.accept());
 	await section.getByTestId('webhook-row').getByRole('button', { name: 'Remove' }).click();
 	await expect(section.getByTestId('webhook-row')).toHaveCount(0);
