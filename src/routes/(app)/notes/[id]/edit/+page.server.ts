@@ -56,6 +56,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const canEdit = row.userId === locals.user.id;
 	// Internal sections are for the author and the note's company only.
 	const insider = canEdit || (await canEditNote(row, locals.user.id));
+	// Readers who aren't managers get guest emails hashed, as the API does.
+	const manages = await managesNote(row.publicId, locals.user.id);
 	const locked = await database.noteHasSignatures(row.id);
 
 	let html = '';
@@ -71,7 +73,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			});
 			html = parseCustomComponentsInHtml(parsed.html, { apiUrl: config.apiUrl });
 			css = parsed.css;
-			frontmatter = parsed.frontmatter;
+			frontmatter = manages ? parsed.frontmatter : maskGuests(parsed.frontmatter);
 		} catch (e) {
 			// A half-written frontmatter block: the editor's preview shows why.
 			const msg = e instanceof Error ? e.message : 'Could not render this note.';
@@ -83,8 +85,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		note: {
 			publicId: row.publicId,
 			title: row.title,
-			// Readers who aren't managers get guest emails hashed, as the API does.
-			content: (await managesNote(row.publicId, locals.user.id))
+			content: manages
 				? (row.content ?? '')
 				: maskGuests(insider ? (row.content ?? '') : hideInternal(row.content ?? '')),
 			fileExtension: row.fileExtension,
