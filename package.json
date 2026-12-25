@@ -67,7 +67,7 @@
 		"wrangler": "^4.176.2"
 	},
 	"dependencies": {
-		"@cf-wasm/og": "^0.5.0",
+		"@cf-wasm/og": "^0.8.1",
 		"@libsql/client": "^0.14.0",
 		"arctic": "^3.7.0",
 		"date-fns": "^4.4.0",
@@ -97,10 +97,8 @@
 			"domutils@3": "^4.1.0",
 			"domutils@4": "^4.1.0",
 			"qs": "^6.16.1",
-			"satori": "^0.33.5",
 			"drizzle-orm>knex": "-",
-			"drizzle-orm>gel": "-",
-			"satori>fflate": "^0.8.4"
+			"drizzle-orm>gel": "-"
 		}
 	},
 	"imports": {
