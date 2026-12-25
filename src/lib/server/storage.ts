@@ -165,6 +165,24 @@ export async function uploadFile(
 	}
 }
 
+/**
+ * Of these stored URLs, the ones this note may delete: files under its own
+ * folder. The list comes from `imageMap`, which the author writes by hand in
+ * the frontmatter, so without this a note could name another person's image
+ * and have it deleted. Form uploads live there too and are never note images.
+ */
+export function ownFiles(urls: string[], userId: string, noteId: number): string[] {
+	const folder = `users/${userId}/notes/${noteId}/`;
+	return urls.filter((u) => {
+		if (typeof u !== 'string') return false;
+		const key = keyFromUrl(u);
+		return key.startsWith(folder) && !key.startsWith(`${folder}forms/`);
+	});
+}
+
+/** A respondent's upload to a form: only the form's managers may download it. */
+export const isFormUpload = (key: string) => /^users\/[^/]+\/notes\/[^/]+\/forms\//.test(key);
+
 /** Delete objects by their stored URLs (or keys). Best-effort, batched. */
 export async function deleteFiles(bucket: R2Bucket, urls: string[]): Promise<void> {
 	if (!urls?.length) return;

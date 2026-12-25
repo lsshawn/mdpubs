@@ -58,7 +58,6 @@ export async function regenerateApiKeys(
 
 export async function getUserFromGoogleId(googleId: string): Promise<User | null> {
 	const rows = await db.select().from(table.user).where(eq(table.user.googleId, googleId));
-	console.log('LS -> src/lib/server/user.ts:26 -> rows: ', rows);
 	if (!rows.length) {
 		return null;
 	}

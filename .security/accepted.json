@@ -1,0 +1,5 @@
+{
+	"3b7900f640": "Not an outgoing request. It is the Durable Object's own fetch handler, answering a websocket.",
+	"bc00ea27fc": "Anyone may send feedback, so any website may call it. A browser won't send our cookie with a * origin, and the CSRF check in hooks.server refuses cross-site posts that carry the session. It is limited per address.",
+	"cd0836ebe4": "The name is one of three fixed limiter names written in our own code, never from the request."
+}

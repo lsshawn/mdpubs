@@ -17,6 +17,10 @@ declare global {
 			ASSETS: import('@cloudflare/workers-types').Fetcher;
 			// Browser Run: headless Chrome that renders notes to PDF (/api/pdf).
 			BROWSER?: import('@cloudflare/workers-types').BrowserRun;
+			// Limits by IP (src/lib/server/limit.ts). Absent: no limit.
+			LOGIN_LIMIT?: import('@cloudflare/workers-types').RateLimit;
+			COSTLY_LIMIT?: import('@cloudflare/workers-types').RateLimit;
+			WRITE_LIMIT?: import('@cloudflare/workers-types').RateLimit;
 			// The mdpubs-live Worker (live/): presence rooms, one per note.
 			LIVE?: { notify(noteId: string, msg: unknown): Promise<void> };
 			// Domain check token from platform.openai.com/plugins (served at

@@ -106,11 +106,13 @@ test.describe('login', () => {
 		await request.post('/api/auth/request-otp', { data: { email } });
 		const again = await request.post('/api/auth/request-otp', { data: { email } });
 		expect(again.status()).toBe(429);
-		const otp = String(
-			(await db.execute({ sql: 'select otp from users where email = ?', args: [email] })).rows[0]
-				.otp
-		);
-		const wrong = otp === '111111' ? '222222' : '111111';
+		// The database keeps a hash of the code, so plant one whose code we know.
+		const otp = '654321';
+		await db.execute({
+			sql: 'update users set otp = ? where email = ?',
+			args: [createHash('sha256').update(`otp:${email}:${otp}`).digest('hex'), email]
+		});
+		const wrong = '111111';
 		for (let i = 0; i < 5; i++) {
 			const r = await (
 				await request.post('/api/auth/login-with-otp', { data: { email, otp: wrong } })
@@ -121,7 +123,7 @@ test.describe('login', () => {
 			await request.post('/api/auth/login-with-otp', { data: { email, otp } })
 		).json();
 		expect(right.success).toBe(false);
-		expect(right.errorMessage).toMatch(/Too many attempts/);
+		expect(right.errorMessage).toMatch(/Ask for a new one/);
 		await db.execute({ sql: 'delete from users where email = ?', args: [email] });
 	});
 
@@ -275,13 +277,19 @@ test.describe('internal sections and guests', () => {
 		const id = await note(
 			request,
 			`${MARK} commented`,
-			`---\nmdpubs-comments: guests\n---\n\nPublic line here.\n\n<!-- mdpubs-internal -->\n${SECRET} is our cost.\n<!-- /mdpubs-internal -->\n`
+			`---\nmdpubs-comments: public\n---\n\nPublic line here.\n\n<!-- mdpubs-internal -->\n${SECRET} is our cost.\n<!-- /mdpubs-internal -->\n`
 		);
 		const posted = await request.post(`/api/notes/${id}/comments`, {
 			headers: asOwner,
 			data: {
 				body: 'Check this number',
-				anchor: { kind: 'text', tag: 'p', index: 1, text: `${SECRET} is our cost.`, quote: `${SECRET} is our cost.` }
+				anchor: {
+					kind: 'text',
+					tag: 'p',
+					index: 1,
+					text: `${SECRET} is our cost.`,
+					quote: `${SECRET} is our cost.`
+				}
 			}
 		});
 		expect(posted.status(), await posted.text()).toBeLessThan(300);
@@ -297,7 +305,13 @@ test.describe('internal sections and guests', () => {
 			data: {
 				body: 'cc @intruder@example.test',
 				authorName: 'Anon',
-				anchor: { kind: 'text', tag: 'p', index: 0, text: 'Public line here.', quote: 'Public line here.' }
+				anchor: {
+					kind: 'text',
+					tag: 'p',
+					index: 0,
+					text: 'Public line here.',
+					quote: 'Public line here.'
+				}
 			}
 		});
 		expect(tag.status()).toBeGreaterThanOrEqual(400);

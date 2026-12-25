@@ -4,12 +4,16 @@
  * maps them onto the grid (rules first, AI when they fall short) and sends the
  * rows back for the respondent to check. Nothing is saved here.
  */
+import { limited } from '#lib/server/limit.js';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { formOf, loadFormNote } from '#lib/server/form.js';
 import { importTable } from '#lib/server/form-import.js';
 import { isForm } from '#lib/form/schema.js';
 
-export const POST: RequestHandler = async ({ params, request }) => {
+export const POST: RequestHandler = async (event) => {
+	const { params, request } = event;
+	const over = await limited(event, 'COSTLY_LIMIT');
+	if (over) return over;
 	const note = await loadFormNote(params.id!);
 	if (!note || !isForm(note.content)) return json({ error: 'Form not found' }, { status: 404 });
 	const body = (await request.json().catch(() => null)) as {

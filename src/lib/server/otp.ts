@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import dayjs from 'dayjs';
 import { db } from './db';
 import * as table from './db/schema';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, lt, sql } from 'drizzle-orm';
 import { dev } from '$app/env';
 import { serverConfig } from './config';
 
@@ -11,6 +12,13 @@ function generateRandomNumber(): string {
 	return String(100000 + (n % 900000));
 }
 
+/**
+ * What the database keeps instead of the code, so a copy of it holds no working
+ * code. Six digits are quick to guess from a hash; the short expiry covers that.
+ */
+const otpHash = (email: string, otp: string) =>
+	createHash('sha256').update(`otp:${email}:${otp}`).digest('hex');
+
 /** Wrong guesses allowed per code; after that only a new code works. */
 export const OTP_MAX_ATTEMPTS = 5;
 /** How soon the same address may ask for another code. */
@@ -19,8 +27,9 @@ export const OTP_RESEND_SECONDS = 60;
 export class OtpTooSoonError extends Error {}
 
 export const generateOTP = async (email: string) => {
+	const otp = dev && email === 'l@sshawn.com' ? '888888' : generateRandomNumber();
 	const updateObj = {
-		otp: dev && email === 'l@sshawn.com' ? '888888' : generateRandomNumber(),
+		otp: otpHash(email, otp),
 		otpExpiry: dayjs().add(serverConfig.otp.expirationMinutes, 'minute').toDate(),
 		otpAttempts: 0
 	};
@@ -39,37 +48,36 @@ export const generateOTP = async (email: string) => {
 		await db.insert(table.user).values({ email, ...updateObj });
 	}
 
-	return updateObj;
+	return { ...updateObj, otp };
 };
 
-export const validateOtp = async (otp: string, email: string) => {
-	const user = (
-		await db
-			.select({
-				id: table.user.id,
-				otp: table.user.otp,
-				otpExpiry: table.user.otpExpiry,
-				email: table.user.email,
-				otpAttempts: table.user.otpAttempts
-			})
-			.from(table.user)
-			.where(eq(table.user.email, email))
-	)[0];
+/** One message for a wrong code, an unknown address and an old code, so a guess says nothing about who has an account. */
+export class OtpRefusedError extends Error {}
+const REFUSED = 'That code is wrong or has expired. Ask for a new one if it keeps failing.';
 
-	if (!user) throw new Error('User not found');
+export const validateOtp = async (otp: unknown, email: unknown) => {
+	if (typeof otp !== 'string' || typeof email !== 'string') throw new OtpRefusedError(REFUSED);
 
-	// Check the limit before the code, and count every wrong guess, so a code
-	// can't be found by trying all 900,000 of them.
-	if ((user.otpAttempts ?? 0) >= OTP_MAX_ATTEMPTS)
-		throw new Error('Too many attempts. Ask for a new code.');
-	if (!user.otpExpiry || user.otpExpiry.getTime() < Date.now()) throw new Error('OTP expired');
-	if (!user.otp || typeof otp !== 'string' || !timingSafeEqual(user.otp, otp)) {
-		await db
-			.update(table.user)
-			.set({ otpAttempts: sql`coalesce(${table.user.otpAttempts}, 0) + 1` })
-			.where(eq(table.user.id, user.id));
-		throw new Error('Invalid OTP');
-	}
+	// Count the try and read the code in one statement: guesses sent at the same
+	// moment each use one up, so they can't all slip past the limit together.
+	const tries = sql<number>`coalesce(${table.user.otpAttempts}, 0)`;
+	const [user] = await db
+		.update(table.user)
+		.set({ otpAttempts: sql`${tries} + 1` })
+		.where(and(eq(table.user.email, email), lt(tries, OTP_MAX_ATTEMPTS)))
+		.returning({
+			id: table.user.id,
+			otp: table.user.otp,
+			otpExpiry: table.user.otpExpiry,
+			email: table.user.email
+		});
+	if (
+		!user?.otp ||
+		!user.otpExpiry ||
+		user.otpExpiry.getTime() < Date.now() ||
+		!timingSafeEqual(user.otp, otpHash(user.email, otp))
+	)
+		throw new OtpRefusedError(REFUSED);
 
 	return user;
 };

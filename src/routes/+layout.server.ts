@@ -10,7 +10,6 @@ export const load: LayoutServerLoad = async (event) => {
 		(event.platform as { cf?: { country?: string } } | undefined)?.cf?.country;
 	return {
 		user: event.locals.user,
-		session: event.locals.session,
 		pricing: pricingFor(country)
 	};
 };

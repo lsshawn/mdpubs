@@ -11,6 +11,7 @@
  * `?sheet=` picks the tab, `?period=` the month shown, so a copied URL opens
  * the same view.
  */
+import { readableWhere } from '#lib/server/activity.js';
 import { hideInternal } from '#lib/helpers/internal.js';
 import { maskGuests } from '#lib/helpers/guest-frontmatter.js';
 import { error, fail, redirect } from '@sveltejs/kit';
@@ -39,12 +40,18 @@ function pickPeriod(periods: string[], asked: string | null) {
 	return periods.find((p) => p.toLowerCase().startsWith(month)) ?? periods[0] ?? null;
 }
 
-/** Forms whose grid points at this sheet, newest first. */
-async function formsFor(publicId: string) {
+/** Forms this person can edit whose grid points at this sheet: anyone may name it in theirs. */
+async function formsFor(publicId: string, userId: string) {
 	const rows = await db
 		.select({ publicId: noteTable.publicId, title: noteTable.title, content: noteTable.content })
 		.from(noteTable)
-		.where(and(isNull(noteTable.deletedAt), like(noteTable.content, `%sheet: ${publicId}%`)))
+		.where(
+			and(
+				isNull(noteTable.deletedAt),
+				like(noteTable.content, `%sheet: ${publicId}%`),
+				await readableWhere(userId)
+			)
+		)
 		.limit(20);
 	return rows
 		.filter((r) => isForm(r.content))
@@ -74,7 +81,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		locked: await database.noteHasSignatures(row.id),
 		periods,
 		period: pickPeriod(periods, url.searchParams.get('period')),
-		forms: await formsFor(row.publicId)
+		forms: await formsFor(row.publicId, locals.user.id)
 	};
 };
 

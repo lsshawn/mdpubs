@@ -4,10 +4,14 @@
  * Replies in `key=value` lines rather than JSON so the shell CLI can read them
  * with `sed`, with no jq dependency. See src/lib/server/device.ts.
  */
+import { limited } from '#lib/server/limit.js';
 import { startDeviceLogin } from '#lib/server/device.js';
 import type { RequestEvent } from './$types';
 
-export async function POST({ url }: RequestEvent): Promise<Response> {
+export async function POST(event: RequestEvent): Promise<Response> {
+	const over = await limited(event, 'LOGIN_LIMIT');
+	if (over) return over;
+	const { url } = event;
 	const { device, code, expiresIn } = await startDeviceLogin();
 	const body = [
 		`device=${device}`,

@@ -114,8 +114,7 @@ export async function GET(event: RequestEvent): Promise<Response> {
 			}
 		});
 	} catch (e) {
-		console.log('[LS] -> src/routes/(public)/login/github/callback/+server.ts:85 -> e: ', e);
-		// the specific error can be logged here
+		console.error('GitHub login failed:', e instanceof Error ? e.name : 'unknown');
 		return new Response('Authentication failed.', {
 			status: 500
 		});

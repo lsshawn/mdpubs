@@ -1,3 +1,4 @@
+import { limited } from '#lib/server/limit.js';
 import type { RequestEvent } from './$types';
 import { feedbackDb } from '#lib/server/db/index.js';
 import { feedback } from '#lib/server/db/feedback.schema.js';
@@ -5,14 +6,16 @@ import { config } from '#lib/config.js';
 import { z } from 'zod';
 
 const feedbackSchema = z.object({
-	message: z.string().optional(),
+	message: z.string().max(10_000).optional(),
 	email: z.string().email(),
-	page: z.string().optional(),
+	page: z.string().max(2000).optional(),
 	metadata: z.record(z.any()).optional()
 });
 
 export async function POST(event: RequestEvent) {
-	const body = await event.request.json();
+	const over = await limited(event, 'WRITE_LIMIT');
+	if (over) return over;
+	const body = await event.request.json().catch(() => null);
 
 	const validation = feedbackSchema.safeParse(body);
 	if (!validation.success) {

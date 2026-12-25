@@ -184,6 +184,8 @@ async function post(
 				...signatureHeaders(h.secret, Math.floor(Date.now() / 1000), body)
 			},
 			body,
+			// The address was checked when it was saved; where it redirects to was not.
+			redirect: 'manual',
 			signal: AbortSignal.timeout(10_000)
 		});
 		status = res.status;

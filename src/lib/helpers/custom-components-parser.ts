@@ -1,3 +1,4 @@
+import { evaluateMath } from './progress-math.ts';
 import { sanitizeNoteHtml } from '../server/sanitize.ts';
 /**
  * Custom Components Parser
@@ -20,7 +21,7 @@ interface ProgressConfig {
 }
 
 /**
- * Evaluates JavaScript expressions safely
+ * Works out a sum such as getDayOfYear() / 2. Never runs the note's text as code.
  */
 function evaluateExpression(expr: string): number {
 	// Define helper functions that can be used in expressions
@@ -86,24 +87,8 @@ function evaluateExpression(expr: string): number {
 		return now.getDate();
 	};
 
-	try {
-		// Create a safe evaluation context with only our helper functions
-		// This prevents access to dangerous globals
-		const safeEval = new Function(
-			'getDayOfYear',
-			'getTotalDaysInYear',
-			'getDaysElapsed',
-			'getDaysRemaining',
-			'getWeekNumber',
-			'getTotalWeeks',
-			'getCurrentMonth',
-			'getCurrentQuarter',
-			'getDaysInMonth',
-			'getDayOfMonth',
-			`return ${expr};`
-		);
-
-		const result = safeEval(
+	return (
+		evaluateMath(expr, {
 			getDayOfYear,
 			getTotalDaysInYear,
 			getDaysElapsed,
@@ -114,13 +99,8 @@ function evaluateExpression(expr: string): number {
 			getCurrentQuarter,
 			getDaysInMonth,
 			getDayOfMonth
-		);
-
-		return typeof result === 'number' ? result : 0;
-	} catch (error) {
-		console.error('Failed to evaluate expression:', expr, error);
-		return 0;
-	}
+		}) ?? 0
+	);
 }
 
 /**

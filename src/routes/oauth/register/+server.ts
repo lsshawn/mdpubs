@@ -1,8 +1,12 @@
 // POST /oauth/register — dynamic client registration (RFC 7591), public clients only.
+import { limited } from '#lib/server/limit.js';
 import { OAuthError, oauthJson, preflight, registerClient } from '#lib/server/oauth-server.js';
 import type { RequestEvent } from './$types';
 
-export async function POST({ request }: RequestEvent): Promise<Response> {
+export async function POST(event: RequestEvent): Promise<Response> {
+	const over = await limited(event, 'WRITE_LIMIT');
+	if (over) return over;
+	const { request } = event;
 	try {
 		const client = await registerClient(await request.json().catch(() => null));
 		return oauthJson(

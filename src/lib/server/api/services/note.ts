@@ -29,6 +29,7 @@ import {
 	deleteFiles,
 	deleteFolder,
 	normalizeImageMap,
+	ownFiles,
 	publicUrl
 } from '#lib/server/storage.js';
 import type { R2Bucket } from '@cloudflare/workers-types';
@@ -705,7 +706,7 @@ export class NoteService {
 			finalContent
 		);
 		finalImageMap = kept.imageMap;
-		const urlsToDelete = kept.orphans;
+		const urlsToDelete = ownFiles(kept.orphans, authorId, noteId);
 
 		if (urlsToDelete.length > 0) {
 			console.log(

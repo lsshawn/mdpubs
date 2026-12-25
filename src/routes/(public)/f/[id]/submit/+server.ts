@@ -7,12 +7,16 @@
  * 201 { response, editUrl } on a new response, 200 on an update,
  * 422 { error, errors: { <question id>: message } } when answers need fixing.
  */
+import { limited } from '#lib/server/limit.js';
 import { json, type RequestHandler } from '@sveltejs/kit';
 import { FormError, loadFormNote, submitResponse, type SubmitInput } from '#lib/server/form.js';
 
 const MAX_BODY = 2 * 1024 * 1024;
 
-export const POST: RequestHandler = async ({ params, request, locals, url }) => {
+export const POST: RequestHandler = async (event) => {
+	const { params, request, locals, url } = event;
+	const over = await limited(event, 'WRITE_LIMIT');
+	if (over) return over;
 	const note = await loadFormNote(params.id!);
 	if (!note) return json({ error: 'Form not found' }, { status: 404 });
 	const text = await request.text();

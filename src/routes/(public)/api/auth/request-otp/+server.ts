@@ -1,3 +1,4 @@
+import { limited } from '#lib/server/limit.js';
 import { type RequestEvent } from '@sveltejs/kit';
 import { generateOTP, OtpTooSoonError } from '#lib/server/otp.js';
 import { sendEmail } from '#lib/server/email.js';
@@ -7,9 +8,11 @@ import { dev } from '$app/env';
 
 const testEmails = ['l@sshawn.com'];
 
-export async function POST({ request }: RequestEvent) {
+export async function POST(event: RequestEvent) {
+	const over = await limited(event, 'LOGIN_LIMIT');
+	if (over) return over;
 	const title = config.name;
-	const { email } = await request.json();
+	const { email } = (await event.request.json().catch(() => null)) ?? {};
 	const otpConfig = serverConfig.otp;
 
 	if (

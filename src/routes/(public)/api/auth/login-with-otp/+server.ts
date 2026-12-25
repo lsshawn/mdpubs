@@ -1,12 +1,15 @@
 import { type RequestEvent } from '@sveltejs/kit';
-import { validateOtp } from '#lib/server/otp.js';
+import { OtpRefusedError, validateOtp } from '#lib/server/otp.js';
+import { limited } from '#lib/server/limit.js';
 import { db } from '#lib/server/db/index.js';
 import * as table from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { createSession, setSessionTokenCookie } from '#lib/server/auth.js';
 
 export async function POST(event: RequestEvent) {
-	const { email, otp } = await event.request.json();
+	const over = await limited(event, 'LOGIN_LIMIT');
+	if (over) return over;
+	const { email, otp } = (await event.request.json().catch(() => null)) ?? {};
 
 	try {
 		const user = await validateOtp(otp, email);
@@ -27,8 +30,12 @@ export async function POST(event: RequestEvent) {
 
 		return Response.json({ success: true });
 	} catch (error) {
-		console.log('LS -> src/routes/api/auth/login-with-otp/+server.ts:29 -> error: ', error);
-		const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-		return Response.json({ success: false, errorMessage });
+		if (error instanceof OtpRefusedError)
+			return Response.json({ success: false, errorMessage: error.message });
+		console.error('Login with a code failed:', error instanceof Error ? error.name : 'unknown');
+		return Response.json(
+			{ success: false, errorMessage: 'Something went wrong. Try again.' },
+			{ status: 500 }
+		);
 	}
 }

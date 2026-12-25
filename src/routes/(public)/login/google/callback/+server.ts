@@ -41,6 +41,9 @@ export async function GET(event: RequestEvent): Promise<Response> {
 	const name = claimsParser.getString('name');
 	const picture = claimsParser.getString('picture');
 	const email = claimsParser.getString('email');
+	// An address Google hasn't checked could be someone else's.
+	if (!claimsParser.getBoolean('email_verified'))
+		return new Response('Verify your email with Google first.', { status: 400 });
 
 	// Destination set when login started (see /login/google), re-validated here.
 	const storedRedirect = event.cookies.get('google_oauth_redirect') ?? null;

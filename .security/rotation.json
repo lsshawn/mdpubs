@@ -1,0 +1,65 @@
+{
+	"targets": {
+		"production": {
+			"kind": "command",
+			"set": "env -u CF_API_TOKEN -u CLOUDFLARE_API_TOKEN npx wrangler secret put {name}",
+			"health": "https://mdpubs.com/api/ping"
+		}
+	},
+	"secrets": [
+		{
+			"name": "DATABASE_AUTH_TOKEN",
+			"provider": "manual",
+			"page": "https://app.turso.tech",
+			"targets": ["production"],
+			"every_days": 90
+		},
+		{
+			"name": "FEEDBACK_DATABASE_AUTH_TOKEN",
+			"provider": "manual",
+			"page": "https://app.turso.tech",
+			"targets": ["production"],
+			"every_days": 90
+		},
+		{
+			"name": "STRIPE_SECRET_KEY",
+			"provider": "stripe",
+			"targets": ["production"],
+			"every_days": 90
+		},
+		{
+			"name": "STRIPE_WEBHOOK_SECRET",
+			"provider": "manual",
+			"page": "https://dashboard.stripe.com/webhooks",
+			"targets": ["production"],
+			"every_days": 180
+		},
+		{
+			"name": "GOOGLE_CLIENT_SECRET",
+			"provider": "manual",
+			"page": "https://console.cloud.google.com/apis/credentials",
+			"targets": ["production"],
+			"every_days": 180
+		},
+		{
+			"name": "GITHUB_CLIENT_SECRET",
+			"provider": "manual",
+			"page": "https://github.com/settings/developers",
+			"targets": ["production"],
+			"every_days": 180
+		},
+		{
+			"name": "CF_SAAS_API_TOKEN",
+			"provider": "cloudflare",
+			"targets": ["production"],
+			"every_days": 180
+		},
+		{
+			"name": "HERMES_WEBHOOK_SECRET",
+			"provider": "manual",
+			"page": "the Hermes app registry",
+			"targets": ["production"],
+			"every_days": 180
+		}
+	]
+}

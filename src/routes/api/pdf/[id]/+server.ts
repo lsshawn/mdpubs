@@ -11,6 +11,7 @@
  * reader inside an embed has no login: their token goes to the page, which checks
  * it the same way as when they opened the document.
  */
+import { limited } from '#lib/server/limit.js';
 import { error } from '@sveltejs/kit';
 import { env, waitUntil } from 'cloudflare:workers';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -38,7 +39,8 @@ function fileName(title: string): string {
 	return `${base || 'document'}.pdf`;
 }
 
-export const GET: RequestHandler = async ({ params, url, cookies, locals }) => {
+export const GET: RequestHandler = async (event) => {
+	const { params, url, cookies, locals } = event;
 	if (!env.BROWSER) error(503, 'PDF download is not set up');
 
 	const [row] = await db
@@ -55,9 +57,11 @@ export const GET: RequestHandler = async ({ params, url, cookies, locals }) => {
 		.where(and(eq(noteTable.publicId, params.id), isNull(noteTable.deletedAt)));
 	if (!row) error(404, 'Not found');
 
-	const s = url.searchParams.get('s') ?? '';
+	// Anything but a real setting is the default, so made-up values can't dodge the cache.
+	const asked = url.searchParams.get('s') ?? '';
+	const s = SETTINGS.test(asked) ? asked : '';
 	const page = new URL(`/${params.id}`, url.origin);
-	if (SETTINGS.test(s)) page.searchParams.set('print', s);
+	if (s) page.searchParams.set('print', s);
 
 	const embed = url.searchParams.get('embed');
 	if (row.isPrivate && embed) page.searchParams.set('embed', embed);
@@ -75,6 +79,8 @@ export const GET: RequestHandler = async ({ params, url, cookies, locals }) => {
 		return fresh;
 	}
 
+	const over = await limited(event, 'COSTLY_LIMIT');
+	if (over) return over;
 	const res = await env.BROWSER.quickAction('pdf', {
 		url: page.href,
 		cookies:
