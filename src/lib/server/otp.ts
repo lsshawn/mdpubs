@@ -27,7 +27,7 @@ export const OTP_RESEND_SECONDS = 60;
 export class OtpTooSoonError extends Error {}
 
 export const generateOTP = async (email: string) => {
-	const otp = dev && email === 'l@sshawn.com' ? '888888' : generateRandomNumber();
+	const otp = dev ? '888888' : generateRandomNumber();
 	const updateObj = {
 		otp: otpHash(email, otp),
 		otpExpiry: dayjs().add(serverConfig.otp.expirationMinutes, 'minute').toDate(),

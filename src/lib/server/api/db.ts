@@ -30,7 +30,7 @@ import {
 	type NewSignature,
 	type NewSignatureEvent
 } from '#lib/server/db/schema.js';
-import { eq, and, isNull, isNotNull, desc, count, asc } from 'drizzle-orm';
+import { eq, and, isNull, isNotNull, desc, count, asc, sql } from 'drizzle-orm';
 
 // Database errors
 export class DatabaseError extends Error {
@@ -371,9 +371,21 @@ class DatabaseConnection {
 		return result[0] || null;
 	}
 
-	async createSignatureRequest(data: NewSignatureRequest): Promise<SignatureRequest> {
-		const result = await db.insert(signatureRequest).values(data).returning();
-		return result[0];
+	/**
+	 * Start signing a note, or join the request someone else started a moment ago.
+	 * One statement checks and inserts, so two first signatures can't both start one.
+	 */
+	async createSignatureRequest(
+		data: NewSignatureRequest
+	): Promise<{ request: SignatureRequest; created: boolean }> {
+		const done = await db.run(sql`
+			insert into signature_requests (note_id, content_hash, signed_content, sign_order, signers)
+			select ${data.noteId}, ${data.contentHash}, ${data.signedContent},
+				${data.signOrder ?? 'sequential'}, ${JSON.stringify(data.signers ?? [])}
+			where not exists (select 1 from signature_requests where note_id = ${data.noteId})`);
+		const request = await this.getSignatureRequestByNoteId(data.noteId);
+		if (!request) throw new DatabaseError('Failed to create signature request');
+		return { request, created: done.rowsAffected > 0 };
 	}
 
 	/** All signatures on a note, ordered by signer position (signing order). */
@@ -385,9 +397,25 @@ class DatabaseConnection {
 			.orderBy(asc(signature.signerIndex));
 	}
 
-	async createSignature(data: NewSignature): Promise<Signature> {
-		const result = await db.insert(signature).values(data).returning();
-		return result[0];
+	/**
+	 * Record a signature. False when the slot was taken in the meantime: the check
+	 * and the insert are one statement, so of two people signing the same slot at
+	 * the same instant only one lands.
+	 */
+	async createSignature(data: NewSignature & { signedAt: Date }): Promise<boolean> {
+		const done = await db.run(sql`
+			insert into signatures (request_id, note_id, signer_name, signer_email, signer_index,
+				content_hash, signature_image_key, fields, ip_address, location, user_agent, signed_at)
+			select ${data.requestId}, ${data.noteId}, ${data.signerName}, ${data.signerEmail},
+				${data.signerIndex}, ${data.contentHash}, ${data.signatureImageKey ?? null},
+				${data.fields ? JSON.stringify(data.fields) : null}, ${data.ipAddress ?? null},
+				${data.location ?? null}, ${data.userAgent ?? null},
+				${Math.floor(data.signedAt.getTime() / 1000)}
+			where not exists (
+				select 1 from signatures
+				where note_id = ${data.noteId} and signer_index = ${data.signerIndex}
+			)`);
+		return done.rowsAffected > 0;
 	}
 
 	/**

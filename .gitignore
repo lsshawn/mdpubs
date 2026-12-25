@@ -25,6 +25,9 @@ Thumbs.db
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 
+# Local dev databases (scripts/dev-db.ts)
+/.dev/
+
 # SQLite
 *.db
 .aider*

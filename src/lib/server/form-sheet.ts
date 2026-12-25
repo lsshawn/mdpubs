@@ -120,7 +120,7 @@ export async function writeSheetGrids(
 		try {
 			changed += await writeOwnRows(g.sheetNote, email, g.period, values, {
 				editorId,
-				by: email.split('@')[0]
+				by: 'Someone'
 			});
 		} catch (e) {
 			if (e instanceof NoteLockedError)

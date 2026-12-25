@@ -8,6 +8,7 @@
  * cards. A field change is a normal note save: a new version, the webhook,
  * live update, and the next Neovim sync picks it up.
  */
+import { publicName } from '#lib/server/public-name.js';
 import { and, desc, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import { env } from 'cloudflare:workers';
 import { db } from '#lib/server/db/index.js';
@@ -108,7 +109,7 @@ export async function setNoteField(
 	notifyLive(card.publicId, saved.content, {
 		t: 'note',
 		version: saved.version ?? 0,
-		by: user.username || user.email.split('@')[0],
+		by: publicName(user),
 		silent: false
 	});
 	return saved;

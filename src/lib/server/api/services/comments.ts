@@ -26,6 +26,7 @@ import { hasInternal, quotesInternal } from '#lib/helpers/internal.js';
 import { sha256Hex } from '#lib/server/tokens.js';
 import { cleanAnchor, type CommentAnchor } from '#lib/helpers/comment-anchor.js';
 import { nameFromEmail, swapEmailTags } from '#lib/helpers/mentions.js';
+import { publicName, savedName } from '#lib/server/public-name.js';
 import { addGuests } from '#lib/server/guests.js';
 import {
 	later,
@@ -120,8 +121,8 @@ export function parseCommentsConfig(note: Pick<Note, 'content' | 'fileExtension'
 	return { enabled: true, guests, email };
 }
 
-function displayName(u: Pick<User, 'name' | 'username' | 'email'>): string {
-	return (u.name || u.username || u.email.split('@')[0]).slice(0, NAME_MAX);
+function displayName(u: Pick<User, 'id' | 'name' | 'username'>): string {
+	return publicName(u).slice(0, NAME_MAX);
 }
 
 function millis(d: Date | null): number | null {
@@ -179,7 +180,16 @@ export async function getCommentsState(note: Note, viewer: Viewer): Promise<Comm
 	const keyHash = viewer.key ? sha256Hex(viewer.key) : null;
 
 	const rows = await db
-		.select({ c: noteComment, picture: userTable.picture })
+		.select({
+			c: noteComment,
+			picture: userTable.picture,
+			account: {
+				id: userTable.id,
+				name: userTable.name,
+				username: userTable.username,
+				email: userTable.email
+			}
+		})
 		.from(noteComment)
 		.leftJoin(userTable, eq(noteComment.userId, userTable.id))
 		.where(and(eq(noteComment.noteId, note.id), isNull(noteComment.deletedAt)))
@@ -200,6 +210,7 @@ export async function getCommentsState(note: Note, viewer: Viewer): Promise<Comm
 	// A thread on text in an internal section is the company's own talk: readers
 	// who can't see that section don't get the thread or its replies.
 	const insider = !!viewer.user && (await canEditNote(note, viewer.user.id));
+	const shared = insider || (await canReadPrivateNote(note, viewer.user?.id));
 	const anchorText = (a: unknown) => {
 		const x = a as { quote?: string; text?: string } | null;
 		return x?.quote || x?.text || null;
@@ -214,7 +225,7 @@ export async function getCommentsState(note: Note, viewer: Viewer): Promise<Comm
 		.filter((r) => (r.c.parentId ? roots.has(r.c.parentId) : roots.has(r.c.id)))
 		.map((r) =>
 			toDto(
-				r.c,
+				{ ...r.c, authorName: savedName(r.c.authorName, r.account) },
 				r.picture,
 				note,
 				viewer.user,
@@ -243,8 +254,17 @@ export async function getCommentsState(note: Note, viewer: Viewer): Promise<Comm
 				? { name: viewer.embed.name, picture: null }
 				: null,
 		comments,
-		// Names only: nobody is shown another person's address.
-		people: everyone.map((p) => ({ name: p.name, emailed: !!p.email }))
+		// Names only: nobody is shown another person's address. A guest nobody named
+		// goes by a name made from their address, so strangers don't get that either,
+		// unless a comment they can read already says it.
+		people: everyone
+			.filter(
+				(p) =>
+					!p.fromAddress ||
+					shared ||
+					comments.some((c) => c.body.toLowerCase().includes(`@${p.name.toLowerCase()}`))
+			)
+			.map((p) => ({ name: p.name, emailed: !!p.email }))
 	};
 }
 

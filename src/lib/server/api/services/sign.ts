@@ -38,7 +38,7 @@ import { isBlankSignaturePng } from './png';
 import { pickSigningSlot } from '#lib/helpers/sign-slot.js';
 import { hideInternal } from '#lib/helpers/internal.js';
 import { hideEmails } from '#lib/helpers/signer-mask.js';
-import type { Note, Signature } from '#lib/server/db/schema.js';
+import type { NewSignature, Note, Signature, SignatureRequest } from '#lib/server/db/schema.js';
 
 // Stateless helpers only (stripLeadingFrontmatter, isHtmlFile). NoteService holds
 // no per-request state, so a module-local instance is safe and avoids a singleton.
@@ -446,21 +446,7 @@ class SignService {
 			}
 		} else {
 			// First signature: snapshot the exact signed bytes + hash + signer list.
-			request = await database.createSignatureRequest({
-				noteId: note.id,
-				contentHash,
-				signedContent: body,
-				signOrder: config.order,
-				signers: config.signers
-			});
-			await database.recordSignatureEvent({
-				noteId: note.id,
-				requestId: request.id,
-				action: 'request_created',
-				contentHash,
-				ipAddress,
-				userAgent
-			});
+			request = await this.startRequest(note, config, body, contentHash, ipAddress, userAgent);
 		}
 
 		// Upload the drawn signature PNG to R2. The stored key is the plain public URL.
@@ -481,7 +467,7 @@ class SignService {
 			// substance; the drawn image is corroborating. Record without it.
 		}
 
-		await database.createSignature({
+		await this.recordSignature(bucket, {
 			requestId: request.id,
 			noteId: note.id,
 			signerName: finalName,
@@ -608,21 +594,7 @@ class SignService {
 				);
 			}
 		} else {
-			request = await database.createSignatureRequest({
-				noteId: note.id,
-				contentHash,
-				signedContent: body,
-				signOrder: config.order,
-				signers: config.signers
-			});
-			await database.recordSignatureEvent({
-				noteId: note.id,
-				requestId: request.id,
-				action: 'request_created',
-				contentHash,
-				ipAddress,
-				userAgent
-			});
+			request = await this.startRequest(note, config, body, contentHash, ipAddress, userAgent);
 		}
 
 		// Sequential order still binds: applying out of turn would misrepresent the
@@ -673,7 +645,7 @@ class SignService {
 			throw new SignError('Could not store the signature image. Nothing was recorded.');
 		}
 
-		await database.createSignature({
+		await this.recordSignature(bucket, {
 			requestId: request.id,
 			noteId: note.id,
 			signerName: finalName,
@@ -835,6 +807,52 @@ class SignService {
 		}
 
 		return { voided: targets.length, state: await this.getState(note) };
+	}
+
+	/** Snapshot the text for the first signature, or join a request started a moment ago. */
+	private async startRequest(
+		note: Note,
+		config: SignConfig,
+		body: string,
+		contentHash: string,
+		ipAddress?: string,
+		userAgent?: string
+	): Promise<SignatureRequest> {
+		const { request, created } = await database.createSignatureRequest({
+			noteId: note.id,
+			contentHash,
+			signedContent: body,
+			signOrder: config.order,
+			signers: config.signers
+		});
+		if (request.contentHash !== contentHash) {
+			throw new SignError('This document was just changed. Reload it and try again.');
+		}
+		if (created) {
+			await database.recordSignatureEvent({
+				noteId: note.id,
+				requestId: request.id,
+				action: 'request_created',
+				contentHash,
+				ipAddress,
+				userAgent
+			});
+		}
+		return request;
+	}
+
+	/** Save a signature, or refuse it if someone took the slot at the same moment. */
+	private async recordSignature(
+		bucket: R2Bucket,
+		data: NewSignature & { signedAt: Date }
+	): Promise<void> {
+		if (await database.createSignature(data)) return;
+		if (data.signatureImageKey) {
+			await deleteFiles(bucket, [data.signatureImageKey]).catch((err) =>
+				console.error('[SignService] Failed to delete a refused signature image:', err)
+			);
+		}
+		throw new SignError('This slot has already been signed.');
 	}
 
 	private async dropRequest(

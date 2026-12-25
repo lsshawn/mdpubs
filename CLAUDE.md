@@ -21,6 +21,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Development
 pnpm dev              # Start dev server (default: http://localhost:5173)
 pnpm dev -- --open    # Start dev server and open browser
+pnpm db:dev --reset   # Remake the local dev databases (after a schema change)
 
 # Building
 pnpm build            # Build for production
@@ -42,6 +43,10 @@ pnpm db:feedback:push     # Push schema changes to feedback database
 pnpm db:feedback:migrate  # Run migrations for feedback database
 pnpm db:feedback:studio   # Open Drizzle Studio for feedback database
 ```
+
+`pnpm dev` uses local SQLite files in `.dev/` and local file storage, never production
+(`scripts/local-dev.ts`). Log in as `dev@example.test` with the code `888888`. The other
+`db:*` commands still read `.env`, which can be production.
 
 ## Architecture
 

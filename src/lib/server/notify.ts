@@ -43,6 +43,7 @@ import { sendMail } from '#lib/server/email.js';
 import { canEditNote, canReadPrivateNote } from '#lib/server/org.js';
 import { quotesInternal } from '#lib/helpers/internal.js';
 import { noteUrl } from '#lib/server/tokens.js';
+import { publicName, savedName } from '#lib/server/public-name.js';
 import { findMentions, nameFromEmail, type Person } from '#lib/helpers/mentions.js';
 
 export const LEVELS = ['all', 'daily', 'mentions', 'off'] as const;
@@ -148,7 +149,12 @@ export async function followedThread(email: string, threadId: string) {
 
 // --- mentions ---------------------------------------------------------------
 
-export type Mentionable = { name: string; email: string | null };
+export type Mentionable = {
+	name: string;
+	email: string | null;
+	/** The name was made from their address, because nobody gave one. */
+	fromAddress?: boolean;
+};
 
 /**
  * People who can be @mentioned on a note: its owner, its guests and everyone
@@ -158,17 +164,32 @@ export type Mentionable = { name: string; email: string | null };
 export async function mentionable(note: Note): Promise<Mentionable[]> {
 	const byName = new Map<string, Mentionable>();
 	const [owner] = await db
-		.select({ name: userTable.name, username: userTable.username, email: userTable.email })
+		.select({
+			id: userTable.id,
+			name: userTable.name,
+			username: userTable.username,
+			email: userTable.email
+		})
 		.from(userTable)
 		.where(eq(userTable.id, note.userId))
 		.limit(1);
 	if (owner) {
-		const name = owner.name || owner.username || owner.email.split('@')[0];
+		const name = publicName(owner);
 		byName.set(name.toLowerCase(), { name, email: owner.email.toLowerCase() });
 	}
 	const rows = await db
-		.select({ name: noteComment.authorName, email: noteComment.authorEmail })
+		.select({
+			name: noteComment.authorName,
+			email: noteComment.authorEmail,
+			account: {
+				id: userTable.id,
+				name: userTable.name,
+				username: userTable.username,
+				email: userTable.email
+			}
+		})
 		.from(noteComment)
+		.leftJoin(userTable, eq(userTable.id, noteComment.userId))
 		.where(and(eq(noteComment.noteId, note.id), isNull(noteComment.deletedAt)))
 		.orderBy(noteComment.createdAt);
 	// Guests go in before commenters, so a guest who has commented keeps their own name.
@@ -182,12 +203,13 @@ export async function mentionable(note: Note): Promise<Mentionable[]> {
 		const base = (g.name || nameFromEmail(g.email)).slice(0, 60);
 		let name = base;
 		for (let n = 2; byName.has(name.toLowerCase()); n++) name = `${base} ${n}`;
-		byName.set(name.toLowerCase(), { name, email: g.email });
+		byName.set(name.toLowerCase(), { name, email: g.email, fromAddress: !g.name });
 	}
 	for (const r of rows) {
-		const key = r.name.toLowerCase();
-		if (r.email) byName.set(key, { name: r.name, email: r.email.toLowerCase() });
-		else if (!byName.has(key)) byName.set(key, { name: r.name, email: null });
+		const name = savedName(r.name, r.account);
+		const key = name.toLowerCase();
+		if (r.email) byName.set(key, { name, email: r.email.toLowerCase() });
+		else if (!byName.has(key)) byName.set(key, { name, email: null });
 	}
 	return [...byName.values()];
 }
